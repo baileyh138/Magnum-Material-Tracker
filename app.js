@@ -18,7 +18,7 @@
   const S = {
     db: null, user: null, downloads: null, uid: null,
     token: '', me: null, rev: 0, misses: 0, gate: false,
-    requests: new Map(), people: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
+    requests: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
     reqStatus: 'all', reqRange: '14', reqConfirm: null,
     canWrite: false, canWriteKnown: true,
     items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false, pendingCode: '',
@@ -537,7 +537,7 @@
 
   function resetData() {
     S.rev = 0;
-    S.items = new Map(); S.log = []; S.requests = new Map(); S.people = []; S.users = []; S.usersSeen = false;
+    S.items = new Map(); S.log = []; S.requests = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
     S.itemsSeen = false; S.itemsLoaded = false; S.itemsFresh = false; S.logSeen = false;
   }
 
@@ -547,7 +547,11 @@
     S.me = d.me;
     keep(ME_KEY, JSON.stringify(d.me));
     if (!d.full && before && before !== permSig(d.me)) { resetData(); return true; }   // permissions changed: start over with what is allowed now
-    if (d.full) { S.items = new Map(); S.log = []; S.requests = new Map(); S.people = Array.isArray(d.people) ? d.people : []; }
+    if (d.full) {
+      S.items = new Map(); S.log = []; S.requests = new Map();
+      S.people = Array.isArray(d.people) ? d.people : [];
+      S.catalog = Array.isArray(d.catalog) ? d.catalog.filter(c => c && typeof c.name === 'string' && c.name) : [];
+    }
     for (const it of d.items || []) { if (it.deleted) S.items.delete(it.id); else S.items.set(it.id, it); }
     if ((d.log || []).length) {
       const m = new Map(S.log.map(e => [e.id, e]));
@@ -947,6 +951,7 @@
         if (S.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       }
     }
+    if (S.me && canView('requests')) fillReqLists();
     for (const b of document.querySelectorAll('[data-scan]')) b.hidden = !can('inv');
     if (!isAdmin() && (S.users.length || $('#users').firstChild)) { S.users = []; S.usersSeen = false; $('#users').replaceChildren(); }
     if (S.me) {
@@ -970,13 +975,13 @@
   function firstView() { return VIEWS.find(canView) || 'settings'; }
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
-    inventory: '#rows, #type-chips, #found-card, #found-actions, #mat-list, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
-    requests: '#reqs, #req-count, #req-tiles .n',
+    inventory: '#rows, #type-chips, #found-card, #found-actions, #cat-list, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
+    requests: '#reqs, #req-count, #req-tiles .n, #mat-list, #req-unit-list',
     activity: '#log, #log-count'
   };
   function wipeView(v) {
     if (!VIEW_BOXES[v]) return;
-    for (const box of document.querySelectorAll(VIEW_BOXES[v])) if (box.firstChild) box.replaceChildren();
+    for (const box of document.querySelectorAll(VIEW_BOXES[v])) if (box.firstChild) { box.replaceChildren(); delete box.dataset.sig; }
   }
   function setView(v, push) {
     S.view = VIEWS.indexOf(v) >= 0 && (!S.me || canView(v)) ? v : firstView();
@@ -1077,6 +1082,9 @@
     $('#item-history').hidden = adding;
     $('#item-delete').hidden = adding;
     $('#item-confirm').hidden = true;
+    // Adding: the takeoff names the yard list does not have yet.
+    const have = new Set(Array.from(S.items.values()).map(x => up(x.name)));
+    fillDatalist($('#cat-list'), adding ? S.catalog.map(c => c.name).filter(n => !have.has(up(n))) : []);
     showErr($('#item-err'), '');
     busy($('#item-form'), false);
     renderLabel();
@@ -1653,6 +1661,13 @@
   }
   function labelSoon() { clearTimeout(labelTimer); labelTimer = setTimeout(renderLabel, 200); }
   $('#it-code').addEventListener('input', () => { E.moveFrom = null; $('#code-confirm').hidden = true; labelSoon(); });
+  // A new material picked from the takeoff names brings its type and unit with it.
+  $('#it-name').addEventListener('input', () => {
+    const c = E.id == null ? catalogByName($('#it-name').value) : null;
+    if (!c) return;
+    if (c.type) $('#it-type').value = c.type;
+    if (c.unit) $('#it-unit').value = c.unit;
+  });
   for (const id of ['#it-name', '#it-type', '#it-section']) $(id).addEventListener('input', labelSoon);
   $('#it-code-scan').addEventListener('click', () => openScan('field'));
   $('#it-code-new').addEventListener('click', () => {
@@ -1777,7 +1792,7 @@
     stopLive();
     for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #users, #type-chips, #found-card, #found-actions, datalist')) box.replaceChildren();
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #users, #type-chips, #found-card, #found-actions, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
     for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
@@ -1861,18 +1876,49 @@
     if (!m) return '';
     return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' });
   }
+  const NAMES = { key: '', ids: new Map() };
   function itemByName(name) {
     const n = up(name);
     if (!n) return null;
-    for (const it of S.items.values()) if (up(it.name) === n) return it;
+    const key = S.rev + '|' + S.items.size;
+    if (NAMES.key !== key) {
+      NAMES.ids = new Map();
+      for (const it of S.items.values()) { const k = up(it.name); if (k && !NAMES.ids.has(k)) NAMES.ids.set(k, it.id); }
+      NAMES.key = key;
+    }
+    const it = S.items.get(NAMES.ids.get(n));
+    if (it && up(it.name) === n) return it;
+    for (const x of S.items.values()) if (up(x.name) === n) return x;   // renamed since the index was built
     return null;
+  }
+  // The takeoff names: materials the job calls for, whether or not the yard has them yet.
+  function catalogByName(name) {
+    const n = up(name);
+    if (!n) return null;
+    for (const c of S.catalog) if (up(c.name) === n) return c;
+    return null;
+  }
+  // What a request can name: what is in the yard, for those who may see it, and the takeoff names.
+  const REQ_LISTS = { key: '' };
+  function fillReqLists() {
+    const key = S.rev + '|' + S.items.size + '|' + S.catalog.length;
+    if (REQ_LISTS.key === key && $('#mat-list').firstChild) return;
+    REQ_LISTS.key = key;
+    const seen = new Set(), names = [], units = new Set();
+    for (const x of Array.from(S.items.values()).concat(S.catalog)) {
+      const n = up(x.name);
+      if (n && !seen.has(n)) { seen.add(n); names.push(x.name); }
+      if (x.unit) units.add(x.unit);
+    }
+    fillDatalist($('#mat-list'), names.sort(collator.compare));
+    fillDatalist($('#req-unit-list'), Array.from(units).sort(collator.compare));
   }
   function reqBtn(act, id, text, cls) {
     return el('button', { type: 'button', class: 'btn small' + (cls ? ' ' + cls : ''), 'data-req': act, 'data-id': id, text: text });
   }
   function reqEl(r, dated) {
     const st = RSTAT[r.status] || RSTAT.open;
-    const it = r.itemId ? S.items.get(r.itemId) : null;
+    const it = (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);   // asked for before it was in the yard list: found by name once it is
     const row = el('div', { class: 'req', role: 'listitem', 'data-status': r.status });
     const main = el('div', { class: 'req-main' }, el('strong', { text: r.name || '' }));
     const line = [];
@@ -1983,8 +2029,7 @@
     $('#rq-needed').value = r ? (r.needed || '') : '';
     $('#rq-needed').min = r ? '' : today();
     $('#rq-note').value = r ? (r.note || '') : '';
-    fillDatalist($('#mat-list'), Array.from(S.items.values()).map(it => it.name || '').filter(Boolean).sort(collator.compare));
-    fillDatalist($('#unit-list'), Array.from(new Set(Array.from(S.items.values()).map(it => it.unit || '').filter(Boolean))).sort(collator.compare));
+    fillReqLists();
     updateReqStock();
     showErr($('#req-err'), '');
     busy($('#req-form'), false);
@@ -1992,8 +2037,8 @@
     if (item || r) $('#rq-qty').focus(); else $('#rq-name').focus();
   }
   $('#rq-name').addEventListener('input', () => {
-    const it = updateReqStock();
-    if (it && it.unit) $('#rq-unit').value = it.unit;
+    const from = updateReqStock() || catalogByName($('#rq-name').value);
+    if (from && from.unit) $('#rq-unit').value = from.unit;
   });
   $('#req-form').addEventListener('submit', async ev => {
     ev.preventDefault();
