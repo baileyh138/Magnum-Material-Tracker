@@ -18,8 +18,8 @@
   const S = {
     db: null, user: null, downloads: null, uid: null,
     token: '', me: null, rev: 0, misses: 0, gate: false,
-    requests: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
-    reqStatus: 'all', reqRange: '14', reqConfirm: null,
+    requests: new Map(), plan: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
+    reqStatus: 'all', reqRange: '14', reqWeek: '', reqConfirm: null,
     canWrite: false, canWriteKnown: true,
     items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false, pendingCode: '',
     log: [], logSeen: false,
@@ -280,7 +280,15 @@
     'That is not your current password.': 'Esa no es tu contraseña actual.',
     'That username is already taken.': 'Ese usuario ya está en uso.',
     'There has to be at least one admin who can sign in.': 'Debe haber al menos un administrador que pueda iniciar sesión.',
-    'Loading users': 'Cargando usuarios', 'The file could not be saved from this view.': 'No se pudo guardar el archivo desde esta vista.'
+    'Loading users': 'Cargando usuarios', 'The file could not be saved from this view.': 'No se pudo guardar el archivo desde esta vista.',
+    'Two-week look-ahead': 'Programa de dos semanas', 'Previous week': 'Semana anterior', 'Next week': 'Semana siguiente',
+    'Week {0}': 'Semana {0}', 'Week': 'Semana', 'Week saved.': 'Semana guardada.',
+    'Work planned / location': 'Trabajo planeado / ubicación', 'Manpower needed': 'Personal necesario',
+    'Materials needed': 'Materiales necesarios', 'Equipment needed': 'Equipo necesario',
+    'Material': 'Material', 'Equipment': 'Equipo', 'New request': 'Nueva solicitud',
+    'Name the equipment you need.': 'Escribe el equipo que necesitas.',
+    'Inventory as Excel': 'Inventario en Excel', 'Look-ahead as Excel': 'Programa de dos semanas en Excel',
+    'Job': 'Obra', 'Job number': 'Número de obra'
   };
   for (const k of Object.keys(ES_MORE)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_MORE[k];
 
@@ -537,7 +545,7 @@
 
   function resetData() {
     S.rev = 0;
-    S.items = new Map(); S.log = []; S.requests = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
+    S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
     S.itemsSeen = false; S.itemsLoaded = false; S.itemsFresh = false; S.logSeen = false;
   }
 
@@ -548,7 +556,7 @@
     keep(ME_KEY, JSON.stringify(d.me));
     if (!d.full && before && before !== permSig(d.me)) { resetData(); return true; }   // permissions changed: start over with what is allowed now
     if (d.full) {
-      S.items = new Map(); S.log = []; S.requests = new Map();
+      S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map();
       S.people = Array.isArray(d.people) ? d.people : [];
       S.catalog = Array.isArray(d.catalog) ? d.catalog.filter(c => c && typeof c.name === 'string' && c.name) : [];
     }
@@ -562,6 +570,7 @@
       S.log = Array.from(m.values()).sort((a, b) => num(b.at) - num(a.at)).slice(0, LOG_LIMIT);
     }
     for (const r of d.requests || []) { if (r.status === 'cancelled') S.requests.delete(r.id); else S.requests.set(r.id, r); }
+    for (const p of d.plan || []) if (p && /^\d{4}-\d{2}-\d{2}$/.test(p.week || '')) S.plan.set(p.week, p);
     S.site = d.site || null;
     S.rev = num(d.rev);
     S.canWrite = can('inv_edit');
@@ -976,7 +985,7 @@
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
     inventory: '#rows, #type-chips, #found-card, #found-actions, #cat-list, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
-    requests: '#reqs, #req-count, #req-tiles .n, #mat-list, #req-unit-list',
+    requests: '#reqs, #req-count, #req-tiles .n, #mat-list, #req-unit-list, #week-range',
     activity: '#log, #log-count'
   };
   function wipeView(v) {
@@ -1718,22 +1727,469 @@
       toast('The file could not be saved from this view.');
     }
   }
-  $('#exp-requests').addEventListener('click', () => {
-    const rows = [['NEEDED BY', 'MATERIAL', 'QUANTITY', 'UNIT / PACKAGING', 'STATUS', 'REQUESTED BY', 'REQUESTED ON', 'NOTE', 'PO', 'EXPECTED ON SITE']];
-    const list = Array.from(S.requests.values()).sort((a, b) => (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at));
-    for (const r of list) {
-      rows.push([r.needed || '', r.name || '', num(r.qty), r.unit || '', (RSTAT[r.status] || RSTAT.open).label, r.byName || '', r.at ? isoOf(r.at) : '', r.note || '', r.po || '', r.eta || '']);
+
+  /* ---------- Excel files ---------- */
+
+  // Writes an .xlsx in the page: the parts Excel needs, zipped without compression. Nothing is loaded from anywhere else.
+  const XL = (function () {
+    const enc = new TextEncoder();
+    const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    const EMU = 9525;     // one screen pixel, as drawings measure it
+    function x(s) {
+      return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-    saveFile('material-requests-' + today() + '.csv', toCsv(rows));
-  });
-  $('#exp-inventory').addEventListener('click', () => {
-    const rows = [['MATERIAL', 'TYPE OF MATERIAL', 'QUANTITY RECEIVED', 'UNIT / PACKAGING', 'QUANTITY USED', 'QUANTITY AVAILABLE', '% REMAINING', 'SECTION', 'QR CODE']];
+    function colName(c) {
+      let s = '';
+      for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+      return s;
+    }
+    function ref(r, c) { return colName(c) + (r + 1); }
+    function range(r1, c1, r2, c2) { return ref(r1, c1) + ':' + ref(r2, c2); }
+    function fixed(r1, c1, r2, c2) { return '$' + colName(c1) + '$' + (r1 + 1) + ':$' + colName(c2) + '$' + (r2 + 1); }
+    // A calendar day as Excel counts days.
+    function serial(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+      return m ? Math.round(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 864e5) + 25569 : null;
+    }
+
+    const CRC = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      CRC[n] = c >>> 0;
+    }
+    function crc32(b) {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+    function zip(files) {
+      const now = new Date(), parts = [], central = [];
+      const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+      const date = ((Math.max(now.getFullYear(), 1980) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+      let offset = 0, size = 0;
+      for (const f of files) {
+        const name = enc.encode(f.name), crc = crc32(f.data), n = f.data.length;
+        const h = new DataView(new ArrayBuffer(30));
+        h.setUint32(0, 0x04034B50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+        h.setUint16(10, time, true); h.setUint16(12, date, true);
+        h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true); h.setUint16(26, name.length, true);
+        parts.push(new Uint8Array(h.buffer), name, f.data);
+        const c = new DataView(new ArrayBuffer(46));
+        c.setUint32(0, 0x02014B50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+        c.setUint16(12, time, true); c.setUint16(14, date, true);
+        c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true); c.setUint16(28, name.length, true);
+        c.setUint32(42, offset, true);
+        central.push(new Uint8Array(c.buffer), name);
+        offset += 30 + name.length + n;
+        size += 46 + name.length;
+      }
+      const e = new DataView(new ArrayBuffer(22));
+      e.setUint32(0, 0x06054B50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+      e.setUint32(12, size, true); e.setUint32(16, offset, true);
+      return new Blob(parts.concat(central, [new Uint8Array(e.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
+
+    // normal: the workbook's plain font, which also sets how wide a column unit is. face: the font the styled cells use.
+    function book(normal, face) {
+      const fonts = [], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
+      const borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'];
+      const fmts = [], xfs = [], dxfs = [], seen = new Map(), strings = [], stringAt = new Map(), sheets = [];
+      let used = 0;
+      const put = (list, xml) => { let i = list.indexOf(xml); if (i < 0) i = list.push(xml) - 1; return i; };
+      function fontXml(f, from) {
+        return '<font>' + (f.b ? '<b/>' : '') + (f.i ? '<i/>' : '') + '<sz val="' + (f.sz || from.sz) + '"/><color rgb="FF' + (f.color || '000000') +
+          '"/><name val="' + x(f.name || from.name) + '"/><family val="2"/></font>';
+      }
+      function side(tag, on) { return on ? '<' + tag + ' style="thin"><color indexed="64"/></' + tag + '>' : '<' + tag + '/>'; }
+      // font { b, i, sz, color, name }, fill, border (any of l r t b), fmt (a format, or a built-in number), h, v, wrap, indent
+      function style(o) {
+        const key = JSON.stringify(o);
+        if (seen.has(key)) return seen.get(key);
+        const font = put(fonts, fontXml(o.font || {}, face));
+        const fill = o.fill ? put(fills, '<fill><patternFill patternType="solid"><fgColor rgb="FF' + o.fill + '"/><bgColor indexed="64"/></patternFill></fill>') : 0;
+        const b = o.border || '';
+        const border = b ? put(borders, '<border>' + side('left', b.indexOf('l') >= 0) + side('right', b.indexOf('r') >= 0) +
+          side('top', b.indexOf('t') >= 0) + side('bottom', b.indexOf('b') >= 0) + '<diagonal/></border>') : 0;
+        const fmt = typeof o.fmt === 'number' ? o.fmt : o.fmt ? 164 + put(fmts, o.fmt) : 0;
+        const al = (o.h ? ' horizontal="' + o.h + '"' : '') + (o.v ? ' vertical="' + o.v + '"' : '') + (o.wrap ? ' wrapText="1"' : '') + (o.indent ? ' indent="' + o.indent + '"' : '');
+        const id = xfs.push('<xf numFmtId="' + fmt + '" fontId="' + font + '" fillId="' + fill + '" borderId="' + border + '" xfId="0"' +
+          (fmt ? ' applyNumberFormat="1"' : '') + ' applyFont="1"' + (fill ? ' applyFill="1"' : '') + (border ? ' applyBorder="1"' : '') +
+          (al ? ' applyAlignment="1"><alignment' + al + '/></xf>' : '/>')) - 1;
+        seen.set(key, id);
+        return id;
+      }
+      fonts.push(fontXml({}, normal));
+      xfs.push('<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>');
+      // What a rule turns a row into: a fill, and a text colour when the fill is dark.
+      function dxf(fill, color) {
+        return dxfs.push('<dxf>' + (color ? '<font><color rgb="FF' + color + '"/></font>' : '') +
+          '<fill><patternFill patternType="solid"><fgColor rgb="FF' + fill + '"/><bgColor rgb="FF' + fill + '"/></patternFill></fill></dxf>') - 1;
+      }
+      // How a table column dresses a row that is typed in later: font, number format, alignment, thin borders.
+      function colDxf(o) {
+        const line = t => '<' + t + ' style="thin"><color indexed="64"/></' + t + '>';
+        return dxfs.push('<dxf><font>' + (o.b ? '<b/>' : '<b val="0"/>') + '<sz val="' + face.sz + '"/><color rgb="FF000000"/><name val="' + x(face.name) + '"/></font>' +
+          (o.fmt ? '<numFmt numFmtId="' + o.fmt[0] + '" formatCode="' + x(o.fmt[1]) + '"/>' : '') +
+          '<alignment horizontal="' + o.h + '" vertical="center"' + (o.indent ? ' indent="' + o.indent + '"' : '') + '/>' +
+          '<border>' + line('left') + line('right') + line('top') + line('bottom') + '</border></dxf>') - 1;
+      }
+      function str(s) {
+        used++;
+        if (!stringAt.has(s)) stringAt.set(s, strings.push(s) - 1);
+        return stringAt.get(s);
+      }
+      function sheet(name) {
+        const sh = { name: name, cols: [], rows: new Map(), merges: [], rules: [], breaks: [] };
+        sheets.push(sh);
+        sh.row = function (r, ht) {
+          let row = sh.rows.get(r);
+          if (!row) { row = { ht: 0, cells: new Map() }; sh.rows.set(r, row); }
+          if (ht) row.ht = ht;
+          return row;
+        };
+        // v: a number, text, or nothing. f: a formula, with v as what it comes to.
+        sh.set = function (r, c, v, s, f) { sh.row(r).cells.set(c, { v: v, s: s || 0, f: f || '' }); };
+        sh.pad = function (r, c1, c2, s) { for (let c = c1; c <= c2; c++) if (!sh.row(r).cells.has(c)) sh.set(r, c, null, s); };
+        sh.merge = function (r1, c1, r2, c2) { sh.merges.push(range(r1, c1, r2, c2)); };
+        sh.height = function (r1, r2) { let pts = 0; for (let r = r1; r <= r2; r++) pts += (sh.rows.get(r) || {}).ht || 15; return pts; };
+        return sh;
+      }
+      function cellXml(r, c, cell) {
+        const at = ' r="' + ref(r, c) + '"' + (cell.s ? ' s="' + cell.s + '"' : ''), v = cell.v;
+        if (cell.f) {
+          return typeof v === 'number' && Number.isFinite(v)
+            ? '<c' + at + '><f>' + x(cell.f) + '</f><v>' + v + '</v></c>'
+            : '<c' + at + ' t="str"><f>' + x(cell.f) + '</f><v>' + x(v) + '</v></c>';
+        }
+        if (typeof v === 'number' && Number.isFinite(v)) return '<c' + at + '><v>' + v + '</v></c>';
+        if (v == null || v === '') return '<c' + at + '/>';
+        return '<c' + at + ' t="s"><v>' + str(String(v)) + '</v></c>';
+      }
+      function sheetXml(sh, n) {
+        let data = '', maxR = 0, maxC = 0, prio = 1;
+        for (const r of Array.from(sh.rows.keys()).sort((a, b) => a - b)) {
+          const row = sh.rows.get(r);
+          maxR = Math.max(maxR, r);
+          data += '<row r="' + (r + 1) + '"' + (row.ht ? ' ht="' + row.ht + '" customHeight="1"' : '') + '>';
+          for (const c of Array.from(row.cells.keys()).sort((a, b) => a - b)) { maxC = Math.max(maxC, c); data += cellXml(r, c, row.cells.get(c)); }
+          data += '</row>';
+        }
+        let out = HEAD + '<worksheet xmlns="' + NS + '" xmlns:r="' + REL + '">';
+        if (sh.fitWidth) out += '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
+        out += '<dimension ref="' + range(0, 0, maxR, maxC) + '"/><sheetViews><sheetView' + (n === 0 ? ' tabSelected="1"' : '') + ' workbookViewId="0">';
+        if (sh.freeze) {
+          const fr = sh.freeze[0], fc = sh.freeze[1], pane = fr && fc ? 'bottomRight' : fr ? 'bottomLeft' : 'topRight';
+          out += '<pane' + (fc ? ' xSplit="' + fc + '"' : '') + (fr ? ' ySplit="' + fr + '"' : '') + ' topLeftCell="' + ref(fr, fc) + '" activePane="' + pane + '" state="frozen"/>' +
+            '<selection pane="' + pane + '" activeCell="' + ref(fr, fc) + '" sqref="' + ref(fr, fc) + '"/>';
+        }
+        out += '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>';
+        if (sh.cols.length) out += '<cols>' + sh.cols.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols>';
+        out += '<sheetData>' + data + '</sheetData>';
+        if (sh.filter) out += '<autoFilter ref="' + range.apply(null, sh.filter) + '"/>';
+        if (sh.merges.length) out += '<mergeCells count="' + sh.merges.length + '">' + sh.merges.map(m => '<mergeCell ref="' + m + '"/>').join('') + '</mergeCells>';
+        for (const g of sh.rules) {
+          out += '<conditionalFormatting sqref="' + range.apply(null, g.at) + '">' + g.rules.map(q => '<cfRule type="expression" dxfId="' + q.dxf + '" priority="' + (prio++) + '"' +
+            (q.stop ? ' stopIfTrue="1"' : '') + '><formula>' + x(q.formula) + '</formula></cfRule>').join('') + '</conditionalFormatting>';
+        }
+        out += '<pageMargins left="0.25" right="0.25" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' +
+          '<pageSetup paperSize="1" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '"' +
+          (sh.fitWidth ? ' fitToWidth="1" fitToHeight="0"' : sh.scale ? ' scale="' + sh.scale + '"' : '') + '/>';
+        if (sh.breaks.length) {
+          out += '<rowBreaks count="' + sh.breaks.length + '" manualBreakCount="' + sh.breaks.length + '">' +
+            sh.breaks.map(r => '<brk id="' + r + '" max="16383" man="1"/>').join('') + '</rowBreaks>';
+        }
+        if (sh.image) out += '<drawing r:id="rId1"/>';
+        if (sh.table) out += '<tableParts count="1"><tablePart r:id="rId' + (sh.image ? 2 : 1) + '"/></tableParts>';
+        return out + '</worksheet>';
+      }
+      // A picture set at a cell: r, c, then pixels in from that cell's corner, and its size in pixels.
+      function drawingXml(im) {
+        const size = '<a:ext cx="' + Math.round(im.w * EMU) + '" cy="' + Math.round(im.h * EMU) + '"/>';
+        return HEAD + '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+          '<xdr:oneCellAnchor><xdr:from><xdr:col>' + im.c + '</xdr:col><xdr:colOff>' + Math.round(im.dx * EMU) + '</xdr:colOff><xdr:row>' + im.r + '</xdr:row><xdr:rowOff>' + Math.round(im.dy * EMU) + '</xdr:rowOff></xdr:from>' +
+          '<xdr:ext cx="' + Math.round(im.w * EMU) + '" cy="' + Math.round(im.h * EMU) + '"/>' +
+          '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="' + x(im.name) + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+          '<xdr:blipFill><a:blip xmlns:r="' + REL + '" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+          '<xdr:spPr><a:xfrm><a:off x="0" y="0"/>' + size + '</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>' +
+          '<xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>';
+      }
+      // A real Excel table: its header row, its rows, and the columns that work themselves out.
+      function tableXml(t, id) {
+        const at = range.apply(null, t.at);
+        return HEAD + '<table xmlns="' + NS + '" id="' + id + '" name="' + t.name + '" displayName="' + t.name + '" ref="' + at + '" totalsRowShown="0">' +
+          '<autoFilter ref="' + at + '"/><tableColumns count="' + t.columns.length + '">' +
+          t.columns.map((c, i) => '<tableColumn id="' + (i + 1) + '" name="' + x(c.name) + '"' + (c.dxf != null ? ' dataDxfId="' + c.dxf + '"' : '') +
+            (c.formula ? '><calculatedColumnFormula>' + x(c.formula) + '</calculatedColumnFormula></tableColumn>' : '/>')).join('') +
+          '</tableColumns><tableStyleInfo name="TableStyleLight1" showFirstColumn="0" showLastColumn="0" showRowStripes="0" showColumnStripes="0"/></table>';
+      }
+      function rels(list) {
+        return HEAD + '<Relationships xmlns="' + PKG + '">' + list.map((q, i) => '<Relationship Id="rId' + (i + 1) + '" Type="' + q[0] + '" Target="' + q[1] + '"/>').join('') + '</Relationships>';
+      }
+      function blob() {
+        const files = [], add = (name, data) => files.push({ name: name, data: typeof data === 'string' ? enc.encode(data) : data });
+        const quoted = sh => "'" + sh.name.replace(/'/g, "''") + "'";
+        let types = '', names = '', pics = 0, tables = 0;
+        const parts = [];
+        sheets.forEach((sh, i) => {
+          const mine = [];
+          const xml = sheetXml(sh, i);
+          if (sh.image) {
+            pics++;
+            mine.push([REL + '/drawing', '../drawings/drawing' + pics + '.xml']);
+            parts.push(['xl/drawings/drawing' + pics + '.xml', drawingXml(sh.image)],
+              ['xl/drawings/_rels/drawing' + pics + '.xml.rels', rels([[REL + '/image', '../media/image' + pics + '.png']])],
+              ['xl/media/image' + pics + '.png', sh.image.bytes]);
+            types += '<Override PartName="/xl/drawings/drawing' + pics + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
+          }
+          if (sh.table) {
+            tables++;
+            mine.push([REL + '/table', '../tables/table' + tables + '.xml']);
+            parts.push(['xl/tables/table' + tables + '.xml', tableXml(sh.table, tables)]);
+            types += '<Override PartName="/xl/tables/table' + tables + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>';
+          }
+          parts.push(['xl/worksheets/sheet' + (i + 1) + '.xml', xml]);
+          if (mine.length) parts.push(['xl/worksheets/_rels/sheet' + (i + 1) + '.xml.rels', rels(mine)]);
+          types += '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+          if (sh.filter) names += '<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">' + x(quoted(sh)) + '!' + fixed.apply(null, sh.filter) + '</definedName>';
+          if (sh.area) names += '<definedName name="_xlnm.Print_Area" localSheetId="' + i + '">' + x(quoted(sh)) + '!' + fixed.apply(null, sh.area) + '</definedName>';
+          if (sh.titles) names += '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">' + x(quoted(sh)) + '!$' + (sh.titles[0] + 1) + ':$' + (sh.titles[1] + 1) + '</definedName>';
+        });
+        add('[Content_Types].xml', HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+          (pics ? '<Default Extension="png" ContentType="image/png"/>' : '') +
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+          '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+          '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>' + types + '</Types>');
+        add('_rels/.rels', rels([[REL + '/officeDocument', 'xl/workbook.xml']]));
+        add('xl/workbook.xml', HEAD + '<workbook xmlns="' + NS + '" xmlns:r="' + REL + '"><workbookPr/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="15600"/></bookViews><sheets>' +
+          sheets.map((sh, i) => '<sheet name="' + x(sh.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets>' +
+          (names ? '<definedNames>' + names + '</definedNames>' : '') + '<calcPr calcId="191029"/></workbook>');
+        add('xl/_rels/workbook.xml.rels', rels(sheets.map((sh, i) => [REL + '/worksheet', 'worksheets/sheet' + (i + 1) + '.xml'])
+          .concat([[REL + '/styles', 'styles.xml'], [REL + '/sharedStrings', 'sharedStrings.xml']])));
+        for (const p of parts) add(p[0], p[1]);
+        add('xl/styles.xml', HEAD + '<styleSheet xmlns="' + NS + '">' +
+          (fmts.length ? '<numFmts count="' + fmts.length + '">' + fmts.map((f, i) => '<numFmt numFmtId="' + (164 + i) + '" formatCode="' + x(f) + '"/>').join('') + '</numFmts>' : '') +
+          '<fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') + '</fills>' +
+          '<borders count="' + borders.length + '">' + borders.join('') + '</borders>' +
+          '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+          '<cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs>' +
+          '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+          '<dxfs count="' + dxfs.length + '">' + dxfs.join('') + '</dxfs>' +
+          '<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/></styleSheet>');
+        add('xl/sharedStrings.xml', HEAD + '<sst xmlns="' + NS + '" count="' + used + '" uniqueCount="' + strings.length + '">' +
+          strings.map(s => '<si><t xml:space="preserve">' + x(s) + '</t></si>').join('') + '</sst>');
+        return zip(files);
+      }
+      return { style: style, dxf: dxf, colDxf: colDxf, sheet: sheet, blob: blob };
+    }
+    return { book: book, serial: serial };
+  })();
+
+  function jobCode() { return S.site && typeof S.site.job === 'string' ? clean(S.site.job).toUpperCase() : ''; }
+  function usDay(iso) { return iso.slice(5, 7) + '/' + iso.slice(8, 10) + '/' + iso.slice(0, 4); }
+  function fileName(what) { return clean((jobCode() + ' ' + what + ' ' + usDay(today()).replace(/\//g, '-')).replace(/[\\/:*?"<>|]/g, ' ')) + '.xlsx'; }
+  function wholeOr2(n, whole, two) { return Number.isInteger(num(n)) ? whole : two; }
+  function colPx(w) { return Math.floor(w * 7 + 5); }     // a column's width on screen, at the workbook's plain font
+
+  // The two-week field look-ahead, laid out as the field prepares it: one block a week, then the requests behind it.
+  function lookaheadBook(w1, logo) {
+    const NAVY = '174478', PALE = 'E8F1FA', MID = 'D4E4F3', INK = '18283B';
+    const B = XL.book({ name: 'Calibri', sz: 11 }, { name: 'Arial', sz: 11 });
+    const st = {
+      title: B.style({ font: { b: 1, sz: 16, color: 'FFFFFF' }, fill: NAVY, h: 'left', v: 'center', indent: 1 }),
+      label: B.style({ border: 'lrtb', v: 'center' }),
+      monday: B.style({ fill: PALE, border: 'lrtb', fmt: 'mmmm\\ d\\,\\ yyyy', h: 'center', v: 'center' }),
+      band: B.style({ font: { b: 1, color: 'FFFFFF' }, fill: NAVY, h: 'left', v: 'center', indent: 1 }),
+      day: B.style({ font: { b: 1, color: NAVY }, fill: MID, h: 'center', v: 'center' }),
+      date: B.style({ font: { b: 1 }, border: 'lrtb', fmt: 'mmm\\ d', h: 'center', v: 'center' }),
+      side: B.style({ font: { b: 1 }, fill: PALE, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
+      work: B.style({ font: { color: INK }, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
+      crew: B.style({ font: { b: 1, color: INK }, border: 'lrtb', fmt: '0\\ "people"', h: 'center', v: 'center', wrap: 1 }),
+      line: B.style({ border: 'lrtb', fmt: 49, h: 'left', v: 'center', indent: 1 }),
+      head: B.style({ font: { b: 1, color: NAVY }, fill: MID, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
+      text: B.style({ border: 'lrtb', h: 'left', v: 'center' }),
+      mid: B.style({ border: 'lrtb', h: 'center', v: 'center' }),
+      when: B.style({ border: 'lrtb', fmt: 'mm/dd/yyyy', h: 'center', v: 'center' }),
+      whole: B.style({ border: 'lrtb', fmt: 3, h: 'right', v: 'center' }),
+      two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' })
+    };
+    const weekList = [w1, addDays(w1, 7)], end = addDays(w1, 13), job = jobCode();
+    const all = Array.from(S.requests.values()).sort(byNeeded);
+    const by = [];
+    for (const w of weekList) { const p = S.plan.get(w); if (p && p.byName && by.indexOf(p.byName) < 0) by.push(p.byName); }
+    if (!by.length && S.me && S.me.name) by.push(S.me.name);
+
+    const sh = B.sheet('Two Week Calendar');
+    sh.cols = [23, 25, 25, 25, 25, 25, 25];
+    sh.row(0, 42); sh.set(0, 0, 'MAGNUM ELECTRIC | ' + (job ? job + ' ' : '') + 'TWO-WEEK FIELD LOOK AHEAD', st.title); sh.pad(0, 1, 6, st.title); sh.merge(0, 0, 0, 6);
+    sh.row(1, 21.6); sh.set(1, 0, 'Prepared by:', st.label); sh.set(1, 1, by.join(' - '), st.label); sh.pad(1, 2, 3, st.label); sh.merge(1, 1, 1, 3);
+    sh.row(2, 19.2); sh.set(2, 0, 'Week 1 Monday:', st.label); sh.set(2, 1, XL.serial(w1), st.monday); sh.pad(2, 2, 4, st.monday); sh.merge(2, 1, 2, 4);
+    sh.row(3, 9);
+    let r = 4, tallest = 0;
+    weekList.forEach((week, k) => {
+      if (k) { sh.breaks.push(r); sh.row(r, 9); r++; }
+      const top = r, p = S.plan.get(week), work = p && p.work ? p.work : '';
+      const inWeek = all.filter(q => q.needed >= week && q.needed <= addDays(week, 6));
+      sh.row(r, 19.2); sh.set(r, 0, 'WEEK ' + (k + 1), st.band); sh.pad(r, 1, 6, st.band); sh.merge(r, 0, r, 6); r++;
+      sh.row(r, 17.55); sh.set(r, 0, null, st.day); DAY_NAMES.forEach((d, i) => sh.set(r, i + 1, d, st.day)); r++;
+      sh.row(r, 25.8); sh.set(r, 0, null, st.day);
+      DAY_NAMES.forEach((d, i) => sh.set(r, i + 1, XL.serial(week) + i, st.date, 'IF($B$3="","",$B$3+' + (k * 7 + i) + ')')); r++;
+      sh.row(r, Math.max(34, Math.ceil(work.length / 115) * 15 + 8)); sh.set(r, 0, 'Work planned / location', st.side);
+      sh.set(r, 1, work, st.work); sh.pad(r, 2, 6, st.work); sh.merge(r, 1, r, 6); r++;
+      sh.row(r, 24); sh.set(r, 0, 'Manpower needed', st.side);
+      crewOf(week).forEach((c, i) => sh.set(r, i + 1, /^\d{1,4}$/.test(c) ? Number(c) : c, st.crew)); r++;
+      for (const g of [['Materials needed', false], ['Equipment needed', true]]) {
+        const lines = inWeek.filter(q => (q.kind === 'equipment') === g[1]).map(q => (q.name || '') + ' – ' + fmt(q.qty) + (q.unit ? ' ' + q.unit : ''));
+        if (!lines.length) lines.push('');
+        lines.forEach((text, i) => {
+          sh.row(r + i, 19.95); sh.set(r + i, 0, i ? null : g[0], st.side);
+          sh.set(r + i, 1, text, st.line); sh.pad(r + i, 2, 6, st.line); sh.merge(r + i, 1, r + i, 6);
+        });
+        if (lines.length > 1) sh.merge(r, 0, r + lines.length - 1, 0);
+        r += lines.length;
+      }
+      tallest = Math.max(tallest, sh.height(0, 3) + sh.height(top, r - 1));
+    });
+    // Each week prints on its own sheet of paper under the title rows, as large as the longer week allows.
+    const wide = sh.cols.reduce((a, w) => a + colPx(w), 0) * 0.75;
+    sh.landscape = true;
+    sh.scale = Math.max(40, Math.min(100, Math.floor(Math.min(756 / wide, 504 / tallest) * 95)));
+    sh.titles = [0, 2];
+    sh.area = [0, 0, r - 1, 6];
+    if (logo) sh.image = { bytes: logo, name: 'Magnum Electric', r: 0, c: 6, w: 110, h: 40, dx: colPx(25) - 122, dy: 8 };
+
+    const rq = B.sheet('Requests');
+    const heads = ['NEEDED BY', 'ITEM', 'QUANTITY', 'UNIT', 'TYPE', 'STATUS', 'PO', 'EXPECTED ON SITE', 'REQUESTED BY', 'REQUESTED ON', 'NOTE'];
+    rq.cols = [13, 46, 12, 11, 13, 14, 16, 14, 22, 14, 46];
+    rq.row(0, 30);
+    heads.forEach((h, c) => rq.set(0, c, h, st.head));
+    all.forEach((q, i) => {
+      const n = i + 1;
+      rq.row(n, 18);
+      rq.set(n, 0, XL.serial(q.needed), st.when);
+      rq.set(n, 1, q.name || '', st.text);
+      rq.set(n, 2, num(q.qty), wholeOr2(q.qty, st.whole, st.two));
+      rq.set(n, 3, q.unit || '', st.mid);
+      rq.set(n, 4, q.kind === 'equipment' ? 'Equipment' : 'Material', st.mid);
+      rq.set(n, 5, (RSTAT[q.status] || RSTAT.open).label, st.mid);
+      rq.set(n, 6, q.po || '', st.mid);
+      rq.set(n, 7, q.eta ? XL.serial(q.eta) : null, st.when);
+      rq.set(n, 8, q.byName || '', st.text);
+      rq.set(n, 9, q.at ? XL.serial(isoOf(q.at)) : null, st.when);
+      rq.set(n, 10, q.note || '', st.text);
+    });
+    rq.freeze = [1, 0];
+    rq.filter = [0, 0, Math.max(all.length, 1), heads.length - 1];
+    if (all.length) {
+      rq.rules.push({ at: [1, 0, all.length, heads.length - 1], rules: [{ dxf: B.dxf('FFC7CE'), formula: 'AND($A2<>"",$F2<>"Received",$A2<TODAY())' }] });
+    }
+    rq.landscape = true; rq.fitWidth = true; rq.titles = [0, 0];
+    return B;
+  }
+
+  // The material count the way the yard's workbook kept it: what is left works itself out, and a row turns
+  // yellow at half gone and red at a tenth left or with nothing received.
+  function inventoryBook(logo) {
+    const NAVY = '002060', GRAY = 'D9D9D9';
+    const B = XL.book({ name: 'Calibri', sz: 11 }, { name: 'Arial', sz: 10 });
+    const st = {
+      band: B.style({ fill: NAVY }),
+      title: B.style({ font: { b: 1, sz: 28, color: 'FFFFFF' }, fill: NAVY, h: 'center', v: 'center' }),
+      sub: B.style({ font: { sz: 12, color: 'FFFFFF' }, fill: NAVY, h: 'center', v: 'top' }),
+      asof: B.style({ font: { b: 1, sz: 12, color: NAVY }, fill: GRAY, h: 'right', v: 'center', indent: 1 }),
+      head: B.style({ font: { b: 1 }, fill: GRAY, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
+      name: B.style({ font: { b: 1 }, border: 'lrtb', h: 'left', v: 'center', indent: 1 }),
+      mid: B.style({ border: 'lrtb', h: 'center', v: 'center' }),
+      whole: B.style({ border: 'lrtb', fmt: 3, h: 'center', v: 'center' }),
+      two: B.style({ border: 'lrtb', fmt: 4, h: 'center', v: 'center' }),
+      leftWhole: B.style({ font: { b: 1 }, border: 'lrtb', fmt: 3, h: 'center', v: 'center' }),
+      leftTwo: B.style({ font: { b: 1 }, border: 'lrtb', fmt: 4, h: 'center', v: 'center' }),
+      pct: B.style({ font: { b: 1 }, border: 'lrtb', fmt: 9, h: 'center', v: 'center' }),
+      section: B.style({ font: { b: 1 }, border: 'lrtb', h: 'center', v: 'center' })
+    };
+    const T = 'tblInventory', HEADS = ['MATERIAL', 'TYPE OF MATERIAL', 'QUANTITY RECEIVED', 'UNIT / PACKAGING', 'QUANTITY USED', 'QUANTITY AVAILABLE', '% REMAINING', 'SECTION'];
+    const GOT = T + '[[#This Row],[QUANTITY RECEIVED]]';
+    const F_LEFT = 'MAX(N(' + GOT + ')-N(' + T + '[[#This Row],[QUANTITY USED]]),0)';
+    const F_PCT = 'IF(N(' + GOT + ')>0,' + T + '[[#This Row],[QUANTITY AVAILABLE]]/' + GOT + ',"")';
     const items = Array.from(S.items.values()).sort((a, b) => collator.compare(a.name || '', b.name || ''));
-    for (const it of items) {
-      const p = pct(it);
-      rows.push([it.name || '', it.type || '', num(it.received), it.unit || '', num(it.used), avail(it), p == null ? '' : Math.round(p * 100) + '%', it.section || '', it.code || '']);
+    const longest = items.reduce((n, it) => Math.max(n, (it.name || '').length), 0);
+    const label = S.site && typeof S.site.label === 'string' ? S.site.label.replace(/\s*·\s*/g, ' - ').toUpperCase() : '';
+    const sh = B.sheet('MATERIAL INVENTORY');
+    sh.cols = [Math.max(44, Math.min(72, Math.ceil(longest * 1.25) + 4)), 24, 15, 14, 15, 15, 13, 14];
+    sh.row(0, 12); sh.pad(0, 0, 7, st.band);
+    sh.row(1, 44); sh.set(1, 0, 'MATERIAL INVENTORY', st.title); sh.pad(1, 1, 5, st.title); sh.pad(1, 6, 7, st.band); sh.merge(1, 0, 1, 5);
+    sh.row(2, 26); sh.set(2, 0, label, st.sub); sh.pad(2, 1, 5, st.sub); sh.pad(2, 6, 7, st.band); sh.merge(2, 0, 2, 5);
+    sh.row(3, 6);
+    sh.row(4, 21); sh.set(4, 0, 'CURRENT INVENTORY – ' + usDay(today()), st.asof); sh.pad(4, 1, 7, st.asof); sh.merge(4, 0, 4, 7);
+    sh.row(5, 6);
+    const H = 6, first = H + 1;
+    sh.row(H, 30);
+    HEADS.forEach((h, c) => sh.set(H, c, h, st.head));
+    const rows = items.length ? items : [null];     // a table keeps one row even when the yard is empty
+    rows.forEach((it, i) => {
+      const r = first + i;
+      sh.row(r, 18);
+      if (!it) { sh.pad(r, 0, 0, st.name); sh.pad(r, 1, 4, st.mid); sh.set(r, 5, 0, st.leftWhole, F_LEFT); sh.set(r, 6, '', st.pct, F_PCT); sh.pad(r, 7, 7, st.section); return; }
+      const got = num(it.received), gone = num(it.used), left = avail(it), whole = Number.isInteger(got) && Number.isInteger(gone);
+      sh.set(r, 0, it.name || '', st.name);
+      sh.set(r, 1, it.type || '', st.mid);
+      sh.set(r, 2, got, wholeOr2(got, st.whole, st.two));
+      sh.set(r, 3, it.unit || '', st.mid);
+      sh.set(r, 4, gone, wholeOr2(gone, st.whole, st.two));
+      sh.set(r, 5, left, whole ? st.leftWhole : st.leftTwo, F_LEFT);
+      sh.set(r, 6, got > 0 ? left / got : '', st.pct, F_PCT);
+      sh.set(r, 7, it.section || '', st.section);
+    });
+    const last = first + rows.length - 1, n = first + 1;     // n: the first material's row as Excel numbers it
+    const WHOLE = [3, '#,##0'], mid = B.colDxf({ h: 'center' }), count = B.colDxf({ h: 'center', fmt: WHOLE });
+    const dress = [B.colDxf({ b: 1, h: 'left', indent: 1 }), mid, count, mid, count, B.colDxf({ b: 1, h: 'center', fmt: WHOLE }),
+      B.colDxf({ b: 1, h: 'center', fmt: [9, '0%'] }), B.colDxf({ b: 1, h: 'center' })];
+    sh.table = { name: T, at: [H, 0, last, 7], columns: HEADS.map((h, c) => ({ name: h, dxf: dress[c], formula: c === 5 ? F_LEFT : c === 6 ? F_PCT : '' })) };
+    sh.rules.push({ at: [first, 0, last + 250, 7], rules: [
+      { dxf: B.dxf('FF4B4B', 'FFFFFF'), formula: 'AND(ISNUMBER($G' + n + '),$G' + n + '<=0.1)', stop: true },
+      { dxf: B.dxf('FFEB3B', '000000'), formula: 'AND(ISNUMBER($G' + n + '),$G' + n + '<=0.5)' },
+      { dxf: B.dxf('FF4B4B', 'FFFFFF'), formula: 'AND($A' + n + '<>"",N($C' + n + ')=0)' }
+    ] });
+    sh.freeze = [first, 1];
+    sh.fitWidth = true; sh.titles = [H, H];
+    if (logo) sh.image = { bytes: logo, name: 'Magnum Electric', r: 1, c: 6, w: 165, h: 60, dx: Math.max(4, Math.round((colPx(13) + colPx(14) - 165) / 2)), dy: 10 };
+    return B;
+  }
+
+  async function logoPng() {
+    try {
+      const res = await fetch('assets/magnum-logo-horizontal-white.png');
+      return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+    } catch (e) {
+      return null;      // the sheet is still worth having without the logo
     }
-    saveFile('material-inventory-' + today() + '.csv', toCsv(rows));
+  }
+  async function exportBook(btn, name, build) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const file = build(await logoPng()).blob();
+      await S.downloads.save({ filename: name, data: file });
+    } catch (e) {
+      toast('The file could not be saved from this view.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  function exportLookahead(ev) {
+    if (!canView('requests')) return;
+    exportBook(ev.currentTarget, fileName('Field Calendar and Requests'), logo => lookaheadBook(weekStart(), logo));
+  }
+  $('#exp-requests').addEventListener('click', exportLookahead);
+  $('#btn-export').addEventListener('click', exportLookahead);
+  $('#exp-inventory').addEventListener('click', ev => {
+    if (!can('inv')) return;
+    exportBook(ev.currentTarget, fileName('Material Inventory'), inventoryBook);
   });
   $('#exp-activity').addEventListener('click', () => {
     const rows = [['DATE', 'ACTIVITY', 'MATERIAL', 'QUANTITY', 'UNIT / PACKAGING', 'ISSUED TO / SUPPLIER', 'TICKET / PO', 'NOTE', 'LOGGED BY', 'LOGGED AT']];
@@ -1794,12 +2250,13 @@
     // Nothing the last person could see stays in the page for the next one on this device.
     for (const box of document.querySelectorAll('#rows, #log, #reqs, #users, #type-chips, #found-card, #found-actions, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
-    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty')) n.textContent = '';
+    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #week-range')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
     delete $('#site-input').dataset.sig;
+    delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
-    S.reqStatus = 'all'; S.reqConfirm = null; S.usersErr = '';
+    S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.usersErr = '';
     $('#q').value = ''; $('#log-q').value = '';
     $('#btn-add').hidden = true; $('#btn-request').hidden = true;
     for (const o of Array.from($('#f-section').options).slice(1)) o.remove();
@@ -1865,7 +2322,7 @@
     ordered: { label: 'Ordered', cls: 's-ordered' },
     received: { label: 'Received', cls: 's-received' }
   };
-  const R = { id: null };     // open request dialog (null id = new)
+  const R = { id: null, kind: 'material' };     // open request dialog (null id = new)
   const O = { id: null };     // open "mark ordered" dialog
   function addDays(iso, n) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -1918,7 +2375,8 @@
   }
   function reqEl(r, dated) {
     const st = RSTAT[r.status] || RSTAT.open;
-    const it = (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);   // asked for before it was in the yard list: found by name once it is
+    // Asked for before it was in the yard list: found by name once it is. Equipment is not counted in the yard.
+    const it = r.kind === 'equipment' ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
     const row = el('div', { class: 'req', role: 'listitem', 'data-status': r.status });
     const main = el('div', { class: 'req-main' }, el('strong', { text: r.name || '' }));
     const line = [];
@@ -1957,27 +2415,72 @@
     row.append(act);
     return row;
   }
+  // The look-ahead runs Monday to Saturday, two weeks at a time. From Thursday on it opens on the week ahead.
+  const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  function dateOf(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+  function mondayOf(iso) { return addDays(iso, -((dateOf(iso).getDay() + 6) % 7)); }
+  function weekStart() {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(S.reqWeek)) return S.reqWeek;
+    const t = today(), d = (dateOf(t).getDay() + 6) % 7;     // 0 = Monday
+    return addDays(mondayOf(t), d >= 3 ? 7 : 0);
+  }
+  function shortDay(iso) { const d = dateOf(iso); return d.toLocaleDateString(locale(), { weekday: 'short' }) + ' ' + d.getDate(); }
+  function canPlan() { return can('req_make') || can('req_manage'); }
+  function crewOf(week) {
+    const p = S.plan.get(week), c = p && Array.isArray(p.crew) ? p.crew : [];
+    return DAY_NAMES.map((n, i) => (typeof c[i] === 'string' ? c[i] : ''));
+  }
+  function byNeeded(a, b) { return (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at); }
+  // One week of the look-ahead, laid out like the field calendar: work planned, manpower, materials, equipment.
+  function weekEls(week, n, rows) {
+    const p = S.plan.get(week), crew = crewOf(week);
+    const kids = [el('div', { class: 'week-head' }, [
+      el('h3', { text: trf('Week {0}', n) }),
+      el('span', { text: fmtDay(week) + ' – ' + fmtDay(addDays(week, 5)) }),
+      canPlan() ? el('button', { type: 'button', class: 'btn small', 'data-plan': week, text: 'Edit' }) : null
+    ])];
+    kids.push(el('div', { class: 'week-plan' }, [
+      el('h4', { text: 'Work planned / location' }),
+      el('p', { class: 'wp-work' }, document.createTextNode(p && p.work ? p.work : '')),
+      el('h4', { text: 'Manpower needed' }),
+      el('div', { class: 'wp-days' }, crew.map((c, i) => el('div', { class: 'wp-day' }, [
+        el('span', {}, document.createTextNode(shortDay(addDays(week, i)))),
+        el('strong', {}, document.createTextNode(c))
+      ])))
+    ]));
+    for (const g of [['material', 'Materials needed'], ['equipment', 'Equipment needed']]) {
+      const list = rows.filter(r => (r.kind === 'equipment') === (g[0] === 'equipment'));
+      kids.push(el('h4', { class: 'week-sub', text: g[1] }), ...list.map(r => reqEl(r, true)));
+    }
+    return kids;
+  }
   function renderRequests() {
-    const t = today(), end = addDays(t, 13);
+    const t = today(), weeks = S.reqRange !== 'all';
+    const w1 = weekStart(), w2 = addDays(w1, 7), end = addDays(w1, 13), from = w1 < t ? w1 : t;
     const all = Array.from(S.requests.values());
-    // The two-week look-ahead: everything needed from today through 13 days out, plus anything overdue that has not come in.
-    const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || r.status !== 'received'));
+    // The two-week look-ahead: the two weeks on screen, what is needed before they start, and anything overdue that has not come in.
+    const ranged = weeks ? all.filter(r => r.needed <= end && (r.needed >= from || r.status !== 'received')) : all;
     const counts = { all: ranged.length, open: 0, ordered: 0, received: 0 };
     for (const r of ranged) if (counts[r.status] != null) counts[r.status]++;
     for (const k of Object.keys(counts)) $('#rn-' + k).textContent = fmt(counts[k]);
     for (const b of document.querySelectorAll('#req-tiles .tile')) b.setAttribute('aria-pressed', String(b.dataset.k === S.reqStatus));
     $('#req-range').value = S.reqRange;
     $('#btn-request').hidden = !can('req_make');
+    $('#weekbar').hidden = !weeks;
+    $('#week-range').textContent = fmtDay(w1) + ' – ' + fmtDay(addDays(w2, 5));
 
     const shown = S.reqStatus === 'all' ? ranged : ranged.filter(r => r.status === S.reqStatus);
-    const late = [], upcoming = [], earlier = [];
+    const late = [], upcoming = [], earlier = [], wk = [[], []];
     for (const r of shown) {
-      if (r.needed >= t) upcoming.push(r);
-      else if (r.status === 'received') earlier.push(r);
-      else late.push(r);
+      if (r.needed < t && r.status !== 'received') late.push(r);
+      else if (weeks && r.needed >= w1) wk[r.needed < w2 ? 0 : 1].push(r);
+      else if (r.needed >= t) upcoming.push(r);
+      else earlier.push(r);
     }
-    const byDay = (a, b) => (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at);
-    late.sort(byDay); upcoming.sort(byDay); earlier.sort((a, b) => byDay(b, a));
+    late.sort(byNeeded); upcoming.sort(byNeeded); earlier.sort((a, b) => byNeeded(b, a)); wk[0].sort(byNeeded); wk[1].sort(byNeeded);
     const kids = [];
     if (late.length) kids.push(el('h3', { class: 'req-day late', text: 'Past due' }), ...late.map(r => reqEl(r, true)));
     let day = '';
@@ -1990,6 +2493,7 @@
     }
     if (earlier.length) kids.push(el('h3', { class: 'req-day', text: 'Earlier' }), ...earlier.map(r => reqEl(r, true)));
     if (!S.itemsSeen) kids.push(el('div', { class: 'empty' }, el('strong', { text: 'Loading requests' })));
+    else if (weeks) kids.push(...weekEls(w1, 1, wk[0]), ...weekEls(w2, 2, wk[1]));
     else if (!kids.length) kids.push(el('div', { class: 'empty' }, el('strong', { text: all.length ? 'No requests match' : 'No requests yet' })));
     $('#reqs').replaceChildren(...kids);
     let txt = '';
@@ -2008,20 +2512,72 @@
   });
   $('#req-range').addEventListener('change', ev => { S.reqRange = ev.target.value === 'all' ? 'all' : '14'; schedule(); });
   $('#btn-request').addEventListener('click', () => openReq(null, null));
+  $('#week-prev').addEventListener('click', () => { S.reqWeek = addDays(weekStart(), -7); schedule(); });
+  $('#week-next').addEventListener('click', () => { S.reqWeek = addDays(weekStart(), 7); schedule(); });
+
+  /* ---------- the week's plan ---------- */
+
+  const P = { week: '' };     // open week dialog
+  function openPlan(week) {
+    if (!canPlan() || !/^\d{4}-\d{2}-\d{2}$/.test(week || '')) return;
+    P.week = week;
+    const p = S.plan.get(week), crew = crewOf(week);
+    $('#plan-week').textContent = fmtDay(week) + ' – ' + fmtDay(addDays(week, 5));
+    $('#pl-work').value = p && p.work ? p.work : '';
+    crew.forEach((c, i) => {
+      $('#pl-l' + i).textContent = shortDay(addDays(week, i));
+      $('#pl-c' + i).value = c;
+    });
+    showErr($('#plan-err'), '');
+    busy($('#plan-form'), false);
+    openDialog($('#dlg-plan'));
+    if (TOUCH.matches) $('#plan-heading').focus(); else $('#pl-work').focus();
+  }
+  $('#plan-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#plan-err');
+    showErr(err, '');
+    busy(form, true);
+    try {
+      await call('mm_plan_save', {
+        p_week: P.week,
+        p_data: { work: clean($('#pl-work').value), crew: DAY_NAMES.map((n, i) => clean($('#pl-c' + i).value)) }
+      });
+      await syncNow();
+      closeDialog($('#dlg-plan'));
+      toast('Week saved.');
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
 
   function updateReqStock() {
-    const it = can('inv') ? itemByName($('#rq-name').value) : null;
+    const it = R.kind !== 'equipment' && can('inv') ? itemByName($('#rq-name').value) : null;
     const box = $('#rq-stock');
     box.hidden = !it;
     if (it) box.textContent = trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim();
     return it;
   }
+  // A request is for material or for equipment. Only material is matched to the yard and the takeoff names.
+  function setReqKind(kind) {
+    R.kind = kind === 'equipment' ? 'equipment' : 'material';
+    for (const b of $('#rq-kind').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === R.kind));
+    $('#rq-name-label').textContent = tr(R.kind === 'equipment' ? 'Equipment' : 'Material');
+    if (R.kind === 'equipment') $('#rq-name').removeAttribute('list'); else $('#rq-name').setAttribute('list', 'mat-list');
+    updateReqStock();
+  }
+  $('#rq-kind').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-kind]');
+    if (b) setReqKind(b.dataset.kind);
+  });
   function openReq(id, item) {
     const r = id == null ? null : S.requests.get(id);
     if (id != null && !r) return;
     if (!can('req_make')) return;
     R.id = id;
-    $('#req-heading').textContent = tr(r ? 'Edit request' : 'Request material');
+    $('#req-heading').textContent = tr(r ? 'Edit request' : 'New request');
     $('#req-save').textContent = tr(r ? 'Save' : 'Send request');
     $('#rq-name').value = r ? (r.name || '') : item ? (item.name || '') : '';
     $('#rq-qty').value = r ? String(num(r.qty)) : '';
@@ -2030,13 +2586,14 @@
     $('#rq-needed').min = r ? '' : today();
     $('#rq-note').value = r ? (r.note || '') : '';
     fillReqLists();
-    updateReqStock();
+    setReqKind(r ? r.kind : 'material');
     showErr($('#req-err'), '');
     busy($('#req-form'), false);
     openDialog($('#dlg-req'));
     if (item || r) $('#rq-qty').focus(); else $('#rq-name').focus();
   }
   $('#rq-name').addEventListener('input', () => {
+    if (R.kind === 'equipment') return;
     const from = updateReqStock() || catalogByName($('#rq-name').value);
     if (from && from.unit) $('#rq-unit').value = from.unit;
   });
@@ -2044,16 +2601,16 @@
     ev.preventDefault();
     const form = ev.currentTarget, err = $('#req-err');
     const name = up($('#rq-name').value), qty = parseQty($('#rq-qty').value), needed = $('#rq-needed').value;
-    if (!name) { showErr(err, 'Name the material you need.'); $('#rq-name').focus(); return; }
+    if (!name) { showErr(err, R.kind === 'equipment' ? 'Name the equipment you need.' : 'Name the material you need.'); $('#rq-name').focus(); return; }
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rq-qty').focus(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(needed)) { showErr(err, 'Pick the date you need it by.'); $('#rq-needed').focus(); return; }
-    const it = itemByName(name);
+    const it = R.kind === 'equipment' ? null : itemByName(name);
     showErr(err, '');
     busy(form, true);
     try {
       await call('mm_request_save', {
         p_id: R.id == null ? null : Number(R.id),
-        p_data: { itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) }
+        p_data: { kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) }
       });
       await syncNow();
       closeDialog($('#dlg-req'));
@@ -2096,6 +2653,8 @@
     }
   });
   $('#reqs').addEventListener('click', async ev => {
+    const pb = ev.target.closest('[data-plan]');
+    if (pb) { openPlan(pb.dataset.plan); return; }
     const b = ev.target.closest('[data-req]');
     if (!b || b.disabled) return;
     const id = b.dataset.id, act = b.dataset.req;
@@ -2141,6 +2700,8 @@
     const label = S.site && typeof S.site.label === 'string' ? S.site.label : '';
     const box = $('#site-input');
     if (box.dataset.sig !== label) { box.value = label; box.dataset.sig = label; }
+    const job = S.site && typeof S.site.job === 'string' ? S.site.job : '', jbox = $('#job-input');
+    if (jbox.dataset.sig !== job) { jbox.value = job; jbox.dataset.sig = job; }
     if (!S.usersSeen && !S.usersLoading) loadUsers();
     renderUsers();
   }
@@ -2271,7 +2832,7 @@
     const form = ev.currentTarget;
     busy(form, true);
     try {
-      await call('mm_site', { p_label: clean($('#site-input').value) });
+      await call('mm_site', { p_label: clean($('#site-input').value), p_job: up($('#job-input').value) });
       await syncNow();
       toast('Saved.');
     } catch (e) {
