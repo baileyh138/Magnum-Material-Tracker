@@ -2324,6 +2324,60 @@
     if (b && b.dataset.lang !== LANG) setLang(b.dataset.lang);
   });
 
+  /* ---------- picking up a newer version of this site ---------- */
+
+  // index.html carries a version stamp and version.json on the site carries the newest one. When they differ this page
+  // loads itself again, but never while someone is in the middle of something. A phone that keeps the app open in the
+  // background would otherwise stay on an old copy until the app is closed.
+  const VERSION = (document.querySelector('meta[name="mm-version"]') || {}).content || '';
+  const UPDATE = { next: '', checkedAt: 0, activeAt: 0 };
+  const UPDATE_TRIED = 'mm-update-tried';
+  for (const kind of ['pointerdown', 'touchstart', 'keydown', 'input', 'wheel']) {
+    document.addEventListener(kind, () => { UPDATE.activeAt = Date.now(); }, { capture: true, passive: true });
+  }
+  // Mid-entry: a form is open, a sign-in is half typed, or the screen was touched in the last half minute.
+  function midEntry() {
+    if (document.querySelector('dialog[open]')) return true;
+    if (S.gate && ($('#gate-user').value || $('#gate-pass').value || $('#gate-name').value)) return true;
+    return Date.now() - UPDATE.activeAt < 30 * 1000;
+  }
+  function takeUpdate() {
+    if (!UPDATE.next || midEntry()) return;
+    // One try per version every ten minutes: if the new page is not being served yet, wait instead of loading in a loop.
+    let tried = '';
+    try { tried = sessionStorage.getItem(UPDATE_TRIED) || ''; } catch (e) { return; }
+    const cut = tried.lastIndexOf('|');
+    if (cut > 0 && tried.slice(0, cut) === UPDATE.next && Date.now() - Number(tried.slice(cut + 1)) < 10 * 60 * 1000) return;
+    try { sessionStorage.setItem(UPDATE_TRIED, UPDATE.next + '|' + Date.now()); } catch (e) { return; }
+    location.replace(location.pathname + '?v=' + encodeURIComponent(UPDATE.next) + location.hash);
+  }
+  async function checkVersion() {
+    if (!VERSION || !/^https?:$/.test(location.protocol)) return;
+    if (Date.now() - UPDATE.checkedAt < 60 * 1000) { takeUpdate(); return; }
+    UPDATE.checkedAt = Date.now();
+    try {
+      const res = await fetch('version.json?t=' + Date.now(), { cache: 'no-store', credentials: 'omit' });
+      if (!res.ok) return;
+      const live = String((await res.json()).v || '');
+      UPDATE.next = live && live !== VERSION ? live : '';
+    } catch (e) { return; }   // offline, or this copy has no version file
+    takeUpdate();
+  }
+  setTimeout(checkVersion, 4000);
+  setInterval(checkVersion, 5 * 60 * 1000);
+  setInterval(takeUpdate, 30 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+  window.addEventListener('pageshow', ev => { if (ev.persisted) checkVersion(); });
+  // The address that loaded a newer version carries ?v=. Take it off again.
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.has('v')) {
+      q.delete('v');
+      const rest = q.toString();
+      history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+    }
+  } catch (e) { /* the address is a convenience */ }
+
   if (VIEWS.indexOf(location.hash.slice(1)) >= 0) S.view = location.hash.slice(1);
   S.pendingCode = codeInHash();
   $('#gate-lang').textContent = LANG === 'es' ? 'English' : 'Español';
