@@ -1,0 +1,2332 @@
+(function () {
+  'use strict';
+
+  const LOW_PCT = 0.2;
+  const LOG_LIMIT = 300;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+  const KIND = {
+    issue: { label: 'Issued', cls: 'k-issue' },
+    receive: { label: 'Received', cls: 'k-receive' },
+    adjust: { label: 'Corrected', cls: 'k-adjust' },
+    add: { label: 'Added', cls: 'k-add' },
+    remove: { label: 'Removed', cls: 'k-remove' },
+    note: { label: 'Note', cls: 'k-note' }
+  };
+
+  const S = {
+    db: null, user: null, downloads: null, uid: null,
+    token: '', me: null, rev: 0, misses: 0, gate: false,
+    requests: new Map(), people: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
+    reqStatus: 'all', reqRange: '14', reqConfirm: null,
+    canWrite: false, canWriteKnown: true,
+    items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false, pendingCode: '',
+    log: [], logSeen: false,
+    site: null, banner: '',
+    q: '', type: '', section: '', status: 'all', noCode: false, sort: 'name', dir: 1,
+    logQ: '', logKind: '', view: 'inventory'
+  };
+  const T = { id: null, kind: 'issue' };   // open issue / receive dialog
+  const E = { id: null, moveFrom: null, clashId: null, label: null, codeOnly: false, made: false };   // open add / edit dialog (null id = add)
+  const Q = { mode: 'lookup', run: 0, code: '', confirmId: null };      // scan dialog
+  const CARDS = window.matchMedia('(max-width: 1179px)');
+  const TOUCH = window.matchMedia('(pointer: coarse)');
+  const MAX_CODE = 300;
+
+  /* ---------- language: English or Spanish ---------- */
+
+  // Spanish for the interface text, keyed by the English. Material names, types and sections stay as they are in the data.
+  const ES = {
+    'Material inventory': 'Inventario de material',
+    'Inventory': 'Inventario',
+    'Activity': 'Actividad',
+    'Views': 'Vistas',
+    'Main': 'Principal',
+    'View only': 'Solo lectura',
+    'Scan': 'Escanear',
+    'Export': 'Exportar',
+    'Inventory as CSV': 'Inventario en CSV',
+    'Activity as CSV': 'Actividad en CSV',
+    'Filter by stock status': 'Filtrar por estado de existencias',
+    'Filter by material type': 'Filtrar por tipo de material',
+    'All materials': 'Todos los materiales',
+    'All': 'Todos',
+    'In stock': 'En stock',
+    'Running low': 'Por agotarse',
+    'Low': 'Bajo',
+    'Out of stock': 'Agotado',
+    'Out': 'Agotado',
+    'Search materials': 'Buscar materiales',
+    'Search material, type or section': 'Buscar material, tipo o sección',
+    'Add material': 'Agregar material',
+    'Add': 'Agregar',
+    'Section': 'Sección',
+    'All sections': 'Todas las secciones',
+    'No section': 'Sin sección',
+    'Section {0}': 'Sección {0}',
+    'Sort by': 'Ordenar por',
+    'Name A to Z': 'Nombre, de la A a la Z',
+    'Least remaining first': 'Menos restante primero',
+    'Most available first': 'Más disponible primero',
+    'Received': 'Recibido',
+    'Used': 'Usado',
+    'Available': 'Disponible',
+    'Remaining': 'Restante',
+    'None': 'Ninguna',
+    'All types': 'Todos los tipos',
+    'No type': 'Sin tipo',
+    'No QR code': 'Sin código QR',
+    'Has a QR code': 'Tiene código QR',
+    'Unnamed material': 'Material sin nombre',
+    'Issue': 'Entregar',
+    'Receive': 'Recibir',
+    'Edit': 'Editar',
+    'Loading the inventory': 'Cargando el inventario',
+    'Counts appear here in a moment.': 'Las cantidades aparecen aquí en un momento.',
+    'No materials yet': 'Todavía no hay materiales',
+    'Add the first material to start tracking the yard.': 'Agrega el primer material para empezar a llevar el control del patio.',
+    'Nothing has been added to this inventory.': 'No se ha agregado nada a este inventario.',
+    'No materials match': 'Ningún material coincide',
+    'Try a different search or clear the filters.': 'Prueba otra búsqueda o quita los filtros.',
+    'Clear filters': 'Quitar filtros',
+    'Showing {0} of {1} materials.': 'Mostrando {0} de {1} materiales.',
+    '{0} materials.': '{0} materiales.',
+    ' Last change {0}.': ' Último cambio: {0}',
+    'Search activity': 'Buscar actividad',
+    'Search material, person, ticket or note': 'Buscar material, persona, ticket o nota',
+    'Kind of activity': 'Tipo de actividad',
+    'All activity': 'Toda la actividad',
+    'Issued': 'Entregado',
+    'Corrected': 'Corregido',
+    'Added': 'Agregado',
+    'Removed': 'Eliminado',
+    'Note': 'Nota',
+    'Unknown material': 'Material desconocido',
+    'Undo': 'Deshacer',
+    'From {0}': 'De {0}',
+    'To {0}': 'Para {0}',
+    'Logged by {0}': 'Registrado por {0}',
+    'you': 'ti',
+    'Loading activity': 'Cargando la actividad',
+    'No activity matches': 'Ninguna actividad coincide',
+    'No activity yet': 'Todavía no hay actividad',
+    'Try a different search.': 'Prueba otra búsqueda.',
+    'Issues, deliveries and count corrections show up here.': 'Aquí aparecen las entregas, las recepciones y las correcciones de conteo.',
+    'Showing {0} of {1} entries.': 'Mostrando {0} de {1} registros.',
+    '{0} entry.': '{0} registro.',
+    '{0} entries.': '{0} registros.',
+    ' Only the latest {0} are listed.': ' Solo se muestran los {0} más recientes.',
+    'Starting counts': 'Conteo inicial',
+    'Loaded from the inventory workbook, counts as of 12/09/2026.': 'Cargado desde el libro de inventario, cantidades al 12/09/2026.',
+    'Issue material': 'Entregar material',
+    'Receive material': 'Recibir material',
+    'Quantity': 'Cantidad',
+    'Quantity ({0})': 'Cantidad ({0})',
+    'One less': 'Uno menos',
+    'One more': 'Uno más',
+    'Date': 'Fecha',
+    'Issued to': 'Entregado a',
+    'Supplier': 'Proveedor',
+    'Ticket or PO number': 'Número de ticket u orden de compra',
+    'Cancel': 'Cancelar',
+    'On record now: ': 'En registro ahora: ',
+    ' That is {0} more than is on record.': ' Son {0} más de lo que hay en registro.',
+    ' After this: ': ' Después de esto: ',
+    'This material is no longer in the inventory.': 'Este material ya no está en el inventario.',
+    'Enter a quantity greater than zero.': 'Escribe una cantidad mayor que cero.',
+    'Pick the date this happened.': 'Elige la fecha en que pasó.',
+    'Issued {0} {1} of {2}.': 'Se entregaron {0} {1} de {2}.',
+    'Received {0} {1} of {2}.': 'Se recibieron {0} {1} de {2}.',
+    'This material was removed from the inventory.': 'Este material fue eliminado del inventario.',
+    'Only {0} {1} on record. Receive material or correct the count first.': 'Solo hay {0} {1} en registro. Recibe material o corrige el conteo primero.',
+    'The count was saved, but the activity entry could not be written.': 'El conteo se guardó, pero no se pudo escribir el registro de actividad.',
+    'This delivery can\'t be undone because some of it has already been issued.': 'Esta recepción no se puede deshacer porque parte ya se entregó.',
+    'Undone. {0} is back to its earlier count.': 'Deshecho. {0} volvió a su conteo anterior.',
+    'The material': 'El material',
+    'the material': 'el material',
+    'another material': 'otro material',
+    'This material': 'Este material',
+    'Edit material': 'Editar material',
+    'Type': 'Tipo',
+    'Unit or packaging': 'Unidad o empaque',
+    'Low stock alert level': 'Nivel de alerta de stock bajo',
+    'Automatic at 20%': 'Automático al 20%',
+    'Quantity received': 'Cantidad recibida',
+    'Quantity on hand now': 'Cantidad disponible ahora',
+    'Quantity used': 'Cantidad usada',
+    'Reason for a count correction': 'Motivo de la corrección del conteo',
+    'QR code': 'Código QR',
+    'None assigned': 'Sin asignar',
+    'New code': 'Código nuevo',
+    'QR label for this material': 'Etiqueta QR de este material',
+    'Save label': 'Guardar etiqueta',
+    'Move it here': 'Moverlo aquí',
+    'Leave it there': 'Dejarlo allá',
+    'Delete this material? Its past activity stays in the log.': '¿Eliminar este material? Su actividad anterior se queda en el registro.',
+    'Delete material': 'Eliminar material',
+    'Keep it': 'Conservarlo',
+    'View activity': 'Ver actividad',
+    'Delete': 'Eliminar',
+    'Save': 'Guardar',
+    'Give the material a name.': 'Ponle un nombre al material.',
+    'Quantities must be zero or more.': 'Las cantidades deben ser cero o más.',
+    'Used can\'t be more than received.': 'Lo usado no puede ser más que lo recibido.',
+    'The alert level must be zero or more.': 'El nivel de alerta debe ser cero o más.',
+    'That QR code text is too long. Keep it under {0} characters.': 'El texto del código QR es demasiado largo. Usa menos de {0} caracteres.',
+    'This QR code is already on {0}. Move it to this material?': 'Este código QR ya está en {0}. ¿Moverlo a este material?',
+    'Added {0}.': 'Se agregó {0}.',
+    'Saved {0}.': 'Se guardó {0}.',
+    'Deleted {0}.': 'Se eliminó {0}.',
+    'Received changed from {0} to {1}': 'Recibido cambió de {0} a {1}',
+    'Used changed from {0} to {1}': 'Usado cambió de {0} a {1}',
+    'QR code saved.': 'Código QR guardado.',
+    'Scan a QR code': 'Escanear un código QR',
+    'Scan a code for this material': 'Escanear un código para este material',
+    'Take photo': 'Tomar foto',
+    'Choose a photo': 'Elegir una foto',
+    'Or type the code': 'O escribe el código',
+    'Look up': 'Buscar',
+    'Reading the code': 'Leyendo el código',
+    'Code': 'Código',
+    'Find the material this code belongs to': 'Busca el material al que pertenece este código',
+    'Search for the material': 'Buscar el material',
+    'Add a new material with this code': 'Agregar un material nuevo con este código',
+    'Scan another': 'Escanear otro',
+    'Close': 'Cerrar',
+    'That photo could not be opened. Try taking it again.': 'No se pudo abrir esa foto. Intenta tomarla de nuevo.',
+    'The code reader did not load. Check the connection, reload the page, or type the code instead.': 'El lector de códigos no cargó. Revisa la conexión, vuelve a cargar la página o escribe el código.',
+    'That photo could not be read. Try taking it again.': 'No se pudo leer esa foto. Intenta tomarla de nuevo.',
+    'No QR code found in that photo. Move closer so the code fills most of the frame, hold steady, and try again.': 'No se encontró un código QR en esa foto. Acércate para que el código llene casi todo el cuadro, mantén firme el teléfono e intenta de nuevo.',
+    'Type the code first.': 'Escribe el código primero.',
+    'That code holds more text than a material tag can use.': 'Ese código tiene más texto del que puede usar una etiqueta de material.',
+    'That material is no longer in the inventory.': 'Ese material ya no está en el inventario.',
+    'Material found': 'Material encontrado',
+    '{0} available': '{0} disponibles',
+    'This code is not on a material yet.': 'Este código todavía no está en ningún material.',
+    'Replace code': 'Reemplazar código',
+    '{0} already has a QR code. Replace it with this one?': '{0} ya tiene un código QR. ¿Reemplazarlo con este?',
+    'Already has a QR code': 'Ya tiene código QR',
+    'No materials match that search.': 'Ningún material coincide con esa búsqueda.',
+    'Showing {0} of {1}.': 'Mostrando {0} de {1}.',
+    'That code was just put on {0}.': 'Ese código se acaba de poner en {0}.',
+    'QR code assigned to {0}.': 'Código QR asignado a {0}.',
+    'SECTION {0}': 'SECCIÓN {0}',
+    'The label could not be made.': 'No se pudo hacer la etiqueta.',
+    'The label could not be saved from this view.': 'No se pudo guardar la etiqueta desde esta vista.',
+    'The file could not be saved from this view.': 'No se pudo guardar el archivo desde esta vista.',
+    'This was not saved. Your access to this inventory looks like view only. Ask the owner for Contributor access.': 'Esto no se guardó. Parece que tu acceso a este inventario es de solo lectura. Pide al dueño acceso de Colaborador (Contributor).',
+    'The inventory database is full. Ask the owner to clear out old activity.': 'La base de datos del inventario está llena. Pide al dueño que borre actividad antigua.',
+    'Too many changes at once. Wait a moment and try again.': 'Demasiados cambios a la vez. Espera un momento e intenta de nuevo.',
+    'This view lost access to the inventory. Reload the page.': 'Esta vista perdió el acceso al inventario. Vuelve a cargar la página.',
+    'Could not reach the inventory. Check the connection and try again.': 'No se pudo conectar con el inventario. Revisa la conexión e intenta de nuevo.',
+    'These counts may be out of date. Still trying to reach the inventory.': 'Estas cantidades pueden estar desactualizadas. Seguimos intentando conectar con el inventario.',
+    'The inventory can\'t be reached yet. Still trying.': 'Todavía no se puede conectar con el inventario. Seguimos intentando.',
+    'The shared inventory is not available in this view. Open the published page to see and change the counts.': 'El inventario compartido no está disponible en esta vista. Abre la página publicada para ver y cambiar las cantidades.',
+    'The shared inventory is not available in this view. Sign in to see and change the counts.': 'El inventario compartido no está disponible en esta vista. Inicia sesión para ver y cambiar las cantidades.',
+    'Could not reach the inventory. Reload the page to try again.': 'No se pudo conectar con el inventario. Vuelve a cargar la página para intentar de nuevo.',
+    'UNITS': 'UNIDADES',
+    'BOXES': 'CAJAS',
+    'FT': 'PIES'
+  };
+
+  /* ---------- Spanish for sign-in, requests and settings ---------- */
+
+  const ES_MORE = {
+    'Sign in': 'Iniciar sesión', 'Create the admin account': 'Crear la cuenta de administrador', 'Create account': 'Crear cuenta',
+    'Your name': 'Tu nombre', 'Username': 'Usuario', 'Password': 'Contraseña',
+    'That username and password don\'t match.': 'El usuario y la contraseña no coinciden.',
+    'Too many wrong tries. Wait 15 minutes and try again.': 'Demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.',
+    'Usernames are 3 to 30 letters or numbers, with no spaces.': 'El usuario debe tener de 3 a 30 letras o números, sin espacios.',
+    'Passwords need at least 8 characters.': 'La contraseña necesita al menos 8 caracteres.',
+    'Enter a name.': 'Escribe un nombre.', 'Enter your username.': 'Escribe tu usuario.', 'Enter your password.': 'Escribe tu contraseña.',
+    'An admin account already exists. Sign in.': 'Ya existe una cuenta de administrador. Inicia sesión.',
+    'The database is not set up yet. Run database-setup.sql in Supabase.': 'La base de datos aún no está configurada. Ejecuta database-setup.sql en Supabase.',
+    'The database key in config.js was not accepted.': 'La clave de la base de datos en config.js no fue aceptada.',
+    'This app is not connected to its database yet.': 'Esta aplicación aún no está conectada a su base de datos.',
+    'Your sign-in ended. Sign in again.': 'Tu sesión terminó. Inicia sesión de nuevo.',
+    'You don\'t have permission to do that.': 'No tienes permiso para hacer eso.',
+    'This was already removed.': 'Esto ya fue eliminado.',
+    'Something in this form was not accepted. Check it and try again.': 'Algo en este formulario no fue aceptado. Revísalo e inténtalo de nuevo.',
+    'That QR code was just put on another material.': 'Ese código QR se acaba de poner en otro material.',
+    'The database turned this down. Try again, and tell the admin if it keeps happening.': 'La base de datos rechazó esto. Inténtalo de nuevo y avisa al administrador si sigue pasando.',
+    'Could not reach the inventory. Check the connection and try again.': 'No se pudo conectar con el inventario. Revisa la conexión e inténtalo de nuevo.',
+    'Requests': 'Solicitudes', 'Settings': 'Ajustes', 'Request': 'Solicitar', 'Request material': 'Solicitar material',
+    'All requests': 'Todas las solicitudes', 'All': 'Todos', 'Not ordered': 'Sin pedir', 'Ordered': 'Pedido', 'Received': 'Recibido',
+    'Filter by request status': 'Filtrar por estado de la solicitud', 'Dates': 'Fechas', 'Next 2 weeks': 'Próximas 2 semanas', 'All dates': 'Todas las fechas',
+    'Edit request': 'Editar solicitud', 'Send request': 'Enviar solicitud', 'Needed by': 'Se necesita para el',
+    'Where it goes or other notes': 'Dónde va u otras notas',
+    'In the yard now: {0} {1}': 'En el patio ahora: {0} {1}', 'In the yard: {0} {1}': 'En el patio: {0} {1}',
+    'Requested by {0}': 'Solicitado por {0}', 'Needed {0}': 'Para el {0}', 'PO {0}': 'OC {0}', 'Expected {0}': 'Llega el {0}',
+    'Past due': 'Atrasado', 'Today, {0}': 'Hoy, {0}', 'Earlier': 'Anteriores',
+    'Mark ordered': 'Marcar como pedido', 'Mark received': 'Marcar como recibido', 'Reopen': 'Reabrir',
+    'Cancel request': 'Cancelar solicitud', 'Cancel this request?': '¿Cancelar esta solicitud?', 'Keep it': 'Conservar',
+    'PO number': 'Número de orden de compra', 'Expected on site': 'Fecha esperada en obra',
+    'Loading requests': 'Cargando solicitudes', 'No requests yet': 'Aún no hay solicitudes', 'No requests match': 'Ninguna solicitud coincide',
+    '{0} requests.': '{0} solicitudes.', '{0} request.': '{0} solicitud.', 'Showing {0} of {1} requests.': 'Mostrando {0} de {1} solicitudes.',
+    'Request sent.': 'Solicitud enviada.', 'Request saved.': 'Solicitud guardada.', 'Marked ordered.': 'Marcado como pedido.',
+    'Marked received.': 'Marcado como recibido.', 'Back to not ordered.': 'De vuelta a sin pedir.', 'Request cancelled.': 'Solicitud cancelada.',
+    'Name the material you need.': 'Escribe el material que necesitas.', 'Pick the date you need it by.': 'Elige la fecha para la que lo necesitas.',
+    'Account': 'Cuenta', 'Change password': 'Cambiar contraseña', 'Sign out': 'Cerrar sesión', 'Language': 'Idioma',
+    'Export': 'Exportar', 'Requests as CSV': 'Solicitudes en CSV', 'Job name': 'Nombre de la obra', 'Save': 'Guardar', 'Saved.': 'Guardado.',
+    'Users': 'Usuarios', 'Add user': 'Agregar usuario', 'Edit user': 'Editar usuario', 'Name': 'Nombre', 'Role': 'Rol', 'Permissions': 'Permisos',
+    'Can sign in': 'Puede iniciar sesión', 'Admin': 'Administrador', 'Material manager': 'Encargado de material',
+    'General foreman': 'Capataz general', 'Foreman': 'Capataz', 'Other': 'Otro',
+    'See inventory': 'Ver el inventario', 'Issue, receive and edit materials': 'Entregar, recibir y editar materiales',
+    'See activity': 'Ver la actividad', 'See all requests': 'Ver todas las solicitudes',
+    'Mark requests ordered and received': 'Marcar solicitudes como pedidas y recibidas',
+    'Off': 'Desactivado', 'Locked': 'Bloqueado', 'Edit': 'Editar', 'Cancel': 'Cancelar',
+    'New password': 'Contraseña nueva', 'Current password': 'Contraseña actual', 'Password changed.': 'Contraseña cambiada.',
+    'That is not your current password.': 'Esa no es tu contraseña actual.',
+    'That username is already taken.': 'Ese usuario ya está en uso.',
+    'There has to be at least one admin who can sign in.': 'Debe haber al menos un administrador que pueda iniciar sesión.',
+    'Loading users': 'Cargando usuarios', 'The file could not be saved from this view.': 'No se pudo guardar el archivo desde esta vista.'
+  };
+  for (const k of Object.keys(ES_MORE)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_MORE[k];
+
+  let LANG = /^es/i.test(navigator.language || '') ? 'es' : 'en';
+  try { const saved = localStorage.getItem('mm-lang'); if (saved === 'es' || saved === 'en') LANG = saved; } catch (e) { /* no saved choice */ }
+  function tr(s) { return LANG === 'es' && typeof s === 'string' && Object.prototype.hasOwnProperty.call(ES, s) ? ES[s] : s; }
+  function trf(s) { const a = arguments; return String(tr(s)).replace(/\{(\d)\}/g, (m, i) => String(a[Number(i) + 1])); }
+  function locale() { return LANG === 'es' ? 'es-US' : 'en-US'; }
+
+  // Text that is written in the page itself is remembered once in English, then shown in the chosen language.
+  const STATIC_TEXT = [], STATIC_ATTR = [];
+  (function () {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const p = n.parentElement;
+      if (!p || p.closest('script, style, #lang-btn, #gate-lang, #lang-seg')) continue;
+      const en = n.nodeValue.trim();
+      if (en && Object.prototype.hasOwnProperty.call(ES, en)) STATIC_TEXT.push([n, n.nodeValue, en]);
+    }
+    for (const node of document.body.querySelectorAll('[placeholder], [aria-label], [alt], [title]')) {
+      for (const a of ['placeholder', 'aria-label', 'alt', 'title']) {
+        const en = node.getAttribute(a);
+        if (en && Object.prototype.hasOwnProperty.call(ES, en)) STATIC_ATTR.push([node, a, en]);
+      }
+    }
+  })();
+  function applyLang() {
+    document.documentElement.lang = LANG;
+    for (const x of STATIC_TEXT) x[0].nodeValue = x[1].replace(x[2], () => tr(x[2]));
+    for (const x of STATIC_ATTR) x[0].setAttribute(x[1], tr(x[2]));
+    const b = $('#lang-btn'), other = LANG === 'es' ? 'en' : 'es';
+    b.lang = other;
+    b.replaceChildren(
+      el('span', { class: 'lf', text: other === 'es' ? 'Español' : 'English' }),
+      el('span', { class: 'ls', text: other.toUpperCase() })
+    );
+  }
+  applyLang();
+
+  /* ---------- QR codes: a code in the page address ---------- */
+
+  // A label's QR holds the code alone. Labels made on 2026-12-10 held this page's address with the code after the #
+  // (a phone's camera then opened the Claude app instead of this page, so that was dropped). That form is still read:
+  // by the Scan button, and from the address when the page is opened with a code after the #.
+  const LINK_CODE = /^[A-Za-z0-9][A-Za-z0-9-]{2,63}$/;
+  const NOT_CODES = ['inventory', 'activity', 'requests', 'settings', 'sidebar', 'customize', 'upgrade', 'downloads'];
+  function linkable(code) { return LINK_CODE.test(code) && NOT_CODES.indexOf(code.toLowerCase()) < 0 && !/^comment-/i.test(code); }
+  function codeInHash() {
+    let h = '';
+    try { h = decodeURIComponent(String(location.hash || '').slice(1)); } catch (e) { return ''; }
+    return linkable(h) ? h : '';
+  }
+
+  /* ---------- opening splash ---------- */
+
+  const splash = $('#splash');
+  const splashAt = Date.now();
+  let splashEnding = false;
+  function endSplash() {
+    if (splashEnding || !splash) return;
+    splashEnding = true;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const wait = Math.max(0, (calm ? 500 : 1400) - (Date.now() - splashAt));
+    setTimeout(() => { if (splash.isConnected) splash.classList.add('done'); openPending(); }, wait);
+  }
+  // Opened with a code after the # in the address: show that material.
+  function openPending() {
+    if (!S.pendingCode || !S.itemsFresh || !S.db) return;
+    if (splash && splash.isConnected && !splash.classList.contains('done')) return;
+    if (document.querySelector('dialog[open]')) return;
+    const code = S.pendingCode;
+    S.pendingCode = '';
+    try { location.hash = S.view; } catch (e) { /* hash is a convenience */ }
+    openScan('lookup', true);
+    gotCode(code);
+  }
+  if (splash) {
+    splash.addEventListener('animationend', ev => {
+      if (ev.target === splash && ev.animationName === 'splash-out') splash.remove();
+    });
+  }
+
+  /* ---------- small helpers ---------- */
+
+  function el(tag, attrs, kids) {
+    const n = document.createElement(tag);
+    if (attrs) {
+      for (const k of Object.keys(attrs)) {
+        const v = attrs[k];
+        if (v == null || v === false) continue;
+        if (k === 'class') n.className = v;
+        else if (k === 'text') n.textContent = tr(v);
+        else if (k === 'title' || k === 'aria-label' || k === 'data-label' || k === 'alt') n.setAttribute(k, String(tr(v)));
+        else n.setAttribute(k, v === true ? '' : String(v));
+      }
+    }
+    if (kids != null) {
+      for (const c of [].concat(kids)) {
+        if (c == null || c === false) continue;
+        n.append(c.nodeType ? c : document.createTextNode(String(tr(c))));
+      }
+    }
+    return n;
+  }
+  function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+  function round4(n) { return Math.round(n * 1e4) / 1e4; }
+  function fmt(n) { return num(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+  function avail(it) { return Math.max(round4(num(it.received) - num(it.used)), 0); }
+  function pct(it) { const r = num(it.received); return r > 0 ? Math.min(avail(it) / r, 1) : null; }
+  function statusOf(it) {
+    const a = avail(it);
+    if (a <= 0) return 'out';
+    const min = num(it.min);
+    if (min > 0) return a <= min ? 'low' : 'ok';
+    const p = pct(it);
+    return p != null && p <= LOW_PCT ? 'low' : 'ok';
+  }
+  function up(s) { return String(s == null ? '' : s).trim().replace(/\s+/g, ' ').toUpperCase(); }
+  function clean(s) { return String(s == null ? '' : s).trim().replace(/\s+/g, ' '); }
+  function parseQty(s) { const t = String(s).trim(); if (t === '') return NaN; const n = Number(t); return Number.isFinite(n) ? round4(n) : NaN; }
+  function today() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function fmtDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return '';
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const opts = { month: 'short', day: 'numeric' };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString(locale(), opts);
+  }
+  function isoOf(ms) {
+    const d = new Date(ms);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function fmtTime(ms) { return ms ? new Date(ms).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : ''; }
+  function fmtStamp(ms) { return fmtDay(isoOf(ms)) + ', ' + fmtTime(ms); }
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+  function userErr(m) { const e = new Error(m); e.userMessage = m; return e; }
+
+  function explain(e) {
+    if (e && e.userMessage) return e.userMessage;
+    const code = e && e.code;
+    if (code === 'auth') return 'Your sign-in ended. Sign in again.';
+    if (code === 'forbidden') return 'You don\'t have permission to do that.';
+    if (code === 'gone') return 'This was already removed.';
+    if (code === 'bad_input') return 'Something in this form was not accepted. Check it and try again.';
+    if (code === 'code_taken') return 'That QR code was just put on another material.';
+    if (code === 'undo_used') return 'This delivery can\'t be undone because some of it has already been issued.';
+    if (code === 'bad_login') return 'That username and password don\'t match.';
+    if (code === 'locked') return 'Too many wrong tries. Wait 15 minutes and try again.';
+    if (code === 'bad_username') return 'Usernames are 3 to 30 letters or numbers, with no spaces.';
+    if (code === 'bad_password') return 'Passwords need at least 8 characters.';
+    if (code === 'bad_name') return 'Enter a name.';
+    if (code === 'username_taken') return 'That username is already taken.';
+    if (code === 'last_admin') return 'There has to be at least one admin who can sign in.';
+    if (code === 'setup_done') return 'An admin account already exists. Sign in.';
+    if (code === 'no_setup') return 'The database is not set up yet. Run database-setup.sql in Supabase.';
+    if (code === 'bad_key') return 'The database key in config.js was not accepted.';
+    if (code === 'server') return 'The database turned this down. Try again, and tell the admin if it keeps happening.';
+    return 'Could not reach the inventory. Check the connection and try again.';
+  }
+
+  let toastTimer = 0;
+  function toast(msg) {
+    const box = $('#toast');
+    box.textContent = tr(msg);
+    box.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { box.hidden = true; }, 4500);
+  }
+
+  function openDialog(d) {
+    if (d.open) return;
+    if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', '');
+  }
+  function closeDialog(d) {
+    if (typeof d.close === 'function') d.close(); else d.removeAttribute('open');
+  }
+  function showErr(node, msg) { node.textContent = tr(msg); node.hidden = !msg; }
+  function busy(form, on) {
+    for (const b of form.querySelectorAll('button')) b.disabled = on;
+  }
+
+  /* ---------- data: the server ---------- */
+
+  // Every read and write goes through the mm_* database functions (see database-setup.sql).
+  // The server checks the session and decides what this person may see and do; hiding a button here is only for tidiness.
+  const CFG = window.MM_CONFIG || {};
+  const TOKEN_KEY = 'mm-session', ME_KEY = 'mm-me';
+  const POLL_MS = 12000;
+
+  let renderQueued = false;
+  function schedule() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; render(); });
+  }
+
+  function configured() {
+    if (typeof CFG.transport === 'function') return true;
+    return /^https:\/\/[a-z0-9.-]+$/i.test(String(CFG.url || '').replace(/\/+$/, '')) && typeof CFG.key === 'string' && CFG.key.length > 20;
+  }
+  function failure(code, message) { const e = new Error(message || code); e.code = code; return e; }
+  async function rpcRaw(fn, args) {
+    if (typeof CFG.transport === 'function') return CFG.transport(fn, args);
+    const base = String(CFG.url).replace(/\/+$/, '');
+    // The Data API takes the project key in the apikey header. The older anon key is a signed token and also goes in Authorization.
+    const headers = { apikey: CFG.key, 'Content-Type': 'application/json' };
+    if (/^eyJ/.test(CFG.key)) headers.Authorization = 'Bearer ' + CFG.key;
+    let res, msg = '';
+    try {
+      res = await fetch(base + '/rest/v1/rpc/' + fn, { method: 'POST', headers: headers, body: JSON.stringify(args), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch (e) {
+      throw failure('unavailable', String(e && e.message || e));
+    }
+    const status = res.status;
+    if (res.ok) return res.json();
+    try { msg = String((await res.json()).message || ''); } catch (e) { /* no detail to read */ }
+    if (status === 401 || status === 403) throw failure('bad_key', msg);
+    if (status === 404) throw failure('no_setup', msg);
+    if (status >= 400 && status < 500) throw failure('server', msg);
+    throw failure('unavailable', msg);
+  }
+  async function rpc(fn, args) {
+    let out;
+    try {
+      out = await Promise.race([rpcRaw(fn, args || {}), new Promise((res, rej) => setTimeout(() => rej(failure('unavailable', 'timeout')), 20000))]);
+    } catch (e) {
+      if (!e || !e.code) throw failure('unavailable', String(e && e.message || e));
+      throw e;
+    }
+    if (out && typeof out === 'object' && typeof out.error === 'string') {
+      const e = failure(out.error);
+      e.info = out;
+      // Only the session that asked is ended: a late answer for an earlier sign-in must not touch the current one.
+      if (out.error === 'auth' && S.token && args && args.p_token === S.token) signedOut('Your sign-in ended. Sign in again.');
+      throw e;
+    }
+    return out;
+  }
+  function call(fn, args) { return rpc(fn, Object.assign({ p_token: S.token }, args || {})); }
+
+  function can(p) { return !!S.me && (S.me.role === 'admin' || (S.me.perms || []).indexOf(p) >= 0); }
+  function isAdmin() { return !!S.me && S.me.role === 'admin'; }
+  function permSig(me) { return me ? me.role + '|' + (me.perms || []).slice().sort().join(',') : ''; }
+
+  function keep(key, value) {
+    try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (e) { /* lasts for this visit only */ }
+  }
+  function kept(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
+
+  function resetData() {
+    S.rev = 0;
+    S.items = new Map(); S.log = []; S.requests = new Map(); S.people = []; S.users = []; S.usersSeen = false;
+    S.itemsSeen = false; S.itemsLoaded = false; S.itemsFresh = false; S.logSeen = false;
+  }
+
+  // Takes what the server sent: everything on a full load, or only what changed since the last one.
+  function applySync(d) {
+    const before = permSig(S.me);
+    S.me = d.me;
+    keep(ME_KEY, JSON.stringify(d.me));
+    if (!d.full && before && before !== permSig(d.me)) { resetData(); return true; }   // permissions changed: start over with what is allowed now
+    if (d.full) { S.items = new Map(); S.log = []; S.requests = new Map(); S.people = Array.isArray(d.people) ? d.people : []; }
+    for (const it of d.items || []) { if (it.deleted) S.items.delete(it.id); else S.items.set(it.id, it); }
+    if ((d.log || []).length) {
+      const m = new Map(S.log.map(e => [e.id, e]));
+      for (const e of d.log) {
+        if (e.undone) m.delete(e.id); else m.set(e.id, e);
+        if (e.by) S.names[e.by] = e.byName || '';
+      }
+      S.log = Array.from(m.values()).sort((a, b) => num(b.at) - num(a.at)).slice(0, LOG_LIMIT);
+    }
+    for (const r of d.requests || []) { if (r.status === 'cancelled') S.requests.delete(r.id); else S.requests.set(r.id, r); }
+    S.site = d.site || null;
+    S.rev = num(d.rev);
+    S.canWrite = can('inv_edit');
+    S.itemsSeen = true; S.itemsLoaded = true; S.itemsFresh = true; S.logSeen = true;
+    S.misses = 0;
+    S.banner = '';
+    return false;
+  }
+
+  let syncing = null, syncAgain = false, pollTimer = 0;
+  function syncNow() {
+    if (!S.token) return Promise.resolve();
+    if (syncing) { syncAgain = true; return syncing; }
+    const mine = S.token;
+    syncing = (async () => {
+      try {
+        do {
+          syncAgain = false;
+          const d = await call('mm_sync', { p_rev: S.rev });
+          if (S.token !== mine) return;      // signed out, or someone else signed in, while this was on its way
+          if (applySync(d)) syncAgain = true;
+          schedule();
+        } while (syncAgain && S.token === mine);
+      } catch (e) {
+        if (e.code === 'auth' || S.token !== mine) return;
+        S.misses = (S.misses || 0) + 1;
+        if (!S.itemsSeen || S.misses >= 2) {
+          S.banner = e.code === 'unavailable'
+            ? (S.itemsSeen ? 'These counts may be out of date. Still trying to reach the inventory.' : 'The inventory can\'t be reached yet. Still trying.')
+            : explain(e);
+          schedule();
+        }
+      } finally {
+        syncing = null;
+        if (S.token && S.token !== mine) syncNow();
+      }
+    })();
+    return syncing;
+  }
+  function poll() {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(() => {
+      if (S.token && document.visibilityState !== 'hidden') syncNow();
+      poll();
+    }, POLL_MS);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+  window.addEventListener('online', () => { syncNow(); });
+  window.addEventListener('focus', () => { syncNow(); });
+
+  /* ---------- data: writes ---------- */
+
+  async function postTxn(id, kind, qty, extra) {
+    const it = S.items.get(id);
+    try {
+      await call('mm_post', { p_item: id, p_kind: kind, p_qty: qty, p_day: extra.date || null, p_who: extra.who || '', p_ref: extra.ref || '', p_note: extra.note || '' });
+    } catch (e) {
+      if (e.code === 'short') throw userErr(trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info.on), tr(e.info.unit || '')));
+      if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
+      throw e;
+    }
+    await syncNow();
+    return it || {};
+  }
+
+  async function undoEntry(entry) {
+    if (entry.kind !== 'issue' && entry.kind !== 'receive') return;
+    await call('mm_undo', { p_log: Number(entry.id) });
+    await syncNow();
+  }
+
+  async function saveItem(id, f) {
+    const cur = id == null ? null : S.items.get(id);
+    const parts = [];
+    if (cur) {
+      if (num(cur.received) !== f.received) parts.push(trf('Received changed from {0} to {1}', fmt(cur.received), fmt(f.received)));
+      if (num(cur.used) !== f.used) parts.push(trf('Used changed from {0} to {1}', fmt(cur.used), fmt(f.used)));
+      if (f.reason) parts.push(f.reason.charAt(0).toUpperCase() + f.reason.slice(1));
+    }
+    let out;
+    try {
+      out = await call('mm_item_save', {
+        p_id: id,
+        p_data: { name: f.name, type: f.type, unit: f.unit, section: f.section, received: f.received, used: id == null ? 0 : f.used, min: f.min, code: f.code },
+        p_move_from: f.moveFrom || null,
+        p_note: parts.join('. ')
+      });
+    } catch (e) {
+      if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
+      throw e;
+    }
+    await syncNow();
+    return out.id;
+  }
+
+  // QR codes live on the material as plain text in `code`. One code belongs to one material.
+  function noteCode(id, code) {      // show a saved code at once, ahead of the next load
+    const it = S.items.get(id);
+    if (it) { it.code = code; schedule(); }
+  }
+  async function clearCode(id) {
+    try { await call('mm_code_set', { p_id: id, p_code: '', p_move_from: null }); }
+    catch (e) { if (e.code !== 'gone') throw e; }
+    noteCode(id, '');
+  }
+  async function setCode(id, code, moveFrom) {
+    try {
+      await call('mm_code_set', { p_id: id, p_code: code, p_move_from: moveFrom || null });
+    } catch (e) {
+      if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
+      throw e;
+    }
+    if (moveFrom) noteCode(moveFrom, '');
+    noteCode(id, code);
+    syncNow();
+  }
+
+  async function deleteItem(id) {
+    await call('mm_item_delete', { p_id: id });
+    await syncNow();
+  }
+
+  /* ---------- render: inventory ---------- */
+
+  function matchesExceptStatus(it, words) {
+    if (S.type === '__none') { if ((it.type || '') !== '') return false; }
+    else if (S.type && (it.type || '') !== S.type) return false;
+    if (S.section === '__none') { if ((it.section || '') !== '') return false; }
+    else if (S.section && (it.section || '') !== S.section) return false;
+    if (S.noCode && it.code) return false;
+    if (words.length) {
+      const hay = ((it.name || '') + ' ' + (it.type || '') + ' ' + (it.section || '') + ' ' + (it.code || '')).toLowerCase();
+      for (const w of words) if (!hay.includes(w)) return false;
+    }
+    return true;
+  }
+  function sortItems(arr) {
+    const key = S.sort, dir = S.dir;
+    const val = it => key === 'received' ? num(it.received) : key === 'used' ? num(it.used) : key === 'avail' ? avail(it) : pct(it);
+    arr.sort((a, b) => {
+      let c = 0;
+      if (key === 'name') c = collator.compare(a.name || '', b.name || '');
+      else if (key === 'section') {
+        const x = a.section || '', y = b.section || '';
+        if (!x !== !y) return x ? -1 : 1;           // no section sorts last either way
+        c = collator.compare(x, y);
+      } else {
+        const x = val(a), y = val(b);
+        if ((x == null) !== (y == null)) return x == null ? 1 : -1;
+        c = (x || 0) - (y || 0);
+      }
+      if (c === 0) return collator.compare(a.name || '', b.name || '');
+      return c * dir;
+    });
+    return arr;
+  }
+
+  function rowEl(it) {
+    const a = avail(it), p = pct(it), st = statusOf(it);
+    const row = el('div', { class: 'row', role: 'listitem', 'data-status': st });
+    const name = it.name || 'Unnamed material';
+    const nameNode = S.canWrite
+      ? el('button', { type: 'button', class: 'name-btn', 'data-act': 'edit', 'data-id': it.id, text: name })
+      : el('span', { class: 'name-txt', text: name });
+    const fill = el('i');
+    fill.style.width = (p == null ? 0 : Math.round(p * 100)) + '%';
+    const rem = el('div', { class: 'c-rem' }, [
+      el('div', { class: 'bar' }, fill),
+      el('span', { class: 'pct num', text: p == null ? '' : Math.round(p * 100) + '%' }),
+      st === 'out' ? el('span', { class: 'pill out', text: 'Out of stock' }) : st === 'low' ? el('span', { class: 'pill low', text: 'Low' }) : null
+    ]);
+    const act = el('div', { class: 'c-act' });
+    if (S.canWrite) {
+      act.append(
+        el('button', { type: 'button', class: 'btn small issue', 'data-act': 'issue', 'data-id': it.id, disabled: a <= 0, text: 'Issue' }),
+        el('button', { type: 'button', class: 'btn small', 'data-act': 'receive', 'data-id': it.id, text: 'Receive' })
+      );
+    } else if (can('req_make')) {
+      act.append(el('button', { type: 'button', class: 'btn small issue', 'data-act': 'request', 'data-id': it.id, text: 'Request' }));
+    }
+    row.append(
+      el('div', { class: 'c-name' }, [nameNode, el('span', { class: 'sub' }, [it.type || 'No type', it.code ? el('span', { class: 'qr-tag', title: 'Has a QR code', text: 'QR' }) : null])]),
+      el('div', { class: 'c-sec', 'data-label': 'Section', text: it.section || (S.narrow ? 'None' : '') }),
+      el('div', { class: 'c-rec num', 'data-label': 'Received', text: fmt(it.received) }),
+      el('div', { class: 'c-used num', 'data-label': 'Used', text: fmt(it.used) }),
+      el('div', { class: 'c-avail num' }, [el('strong', { text: fmt(a) }), el('span', { class: 'unit', text: it.unit || '' })]),
+      rem,
+      act
+    );
+    return row;
+  }
+
+  function fillSelect(sel, options, value) {
+    const sig = LANG + JSON.stringify(options);
+    if (sel.dataset.sig !== sig) {
+      sel.replaceChildren(...options.map(o => el('option', { value: o[0], text: o[1] })));
+      sel.dataset.sig = sig;
+    }
+    sel.value = value;
+    if (sel.value !== value) sel.value = '';
+  }
+  function fillDatalist(dl, values) {
+    const sig = values.join('\n');
+    if (dl.dataset.sig === sig) return;
+    dl.replaceChildren(...values.map(v => el('option', { value: v })));
+    dl.dataset.sig = sig;
+  }
+
+  function renderInventory() {
+    const all = Array.from(S.items.values());
+    const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+    // type chips and filter lists come from the data
+    const types = new Map(), sections = new Set(), units = new Set();
+    let noSection = 0, untagged = 0;
+    for (const it of all) {
+      const t = it.type || '';
+      types.set(t, (types.get(t) || 0) + 1);
+      if (it.section) sections.add(it.section); else noSection++;
+      if (it.unit) units.add(it.unit);
+      if (!it.code) untagged++;
+    }
+    const typeNames = Array.from(types.keys()).filter(Boolean).sort(collator.compare);
+    if (S.type && !types.has(S.type === '__none' ? '' : S.type)) S.type = '';
+    const chips = [['', 'All types', all.length]].concat(typeNames.map(t => [t, t, types.get(t)]));
+    if (types.has('')) chips.push(['__none', 'No type', types.get('')]);
+    const chipSig = LANG + JSON.stringify(chips) + '|' + S.type + '|' + untagged + '|' + S.noCode;
+    const chipBox = $('#type-chips');
+    if (chipBox.dataset.sig !== chipSig) {
+      chipBox.replaceChildren(...chips.map(c => el('button', {
+        type: 'button', class: 'chip-btn', 'data-type': c[0], 'aria-pressed': String((S.type || '') === c[0])
+      }, [c[1], el('span', { class: 'c', text: String(c[2]) })])));
+      // a separate switch, not a type: what still needs a QR code
+      chipBox.append(el('button', { type: 'button', class: 'chip-btn tagless', 'data-nocode': '1', 'aria-pressed': String(S.noCode) },
+        ['No QR code', el('span', { class: 'c', text: String(untagged) })]));
+      chipBox.dataset.sig = chipSig;
+    }
+    chipBox.hidden = all.length === 0;
+
+    const sectionNames = Array.from(sections).sort(collator.compare);
+    const secOpts = [['', 'All sections']].concat(sectionNames.map(s => [s, trf('Section {0}', s)]));
+    if (noSection) secOpts.push(['__none', 'No section']);
+    fillSelect($('#f-section'), secOpts, S.section);
+    S.section = $('#f-section').value;
+    fillDatalist($('#type-list'), typeNames);
+    fillDatalist($('#unit-list'), Array.from(units).sort(collator.compare));
+    fillDatalist($('#section-list'), sectionNames);
+
+    // counts per status over everything but the status filter
+    const base = all.filter(it => matchesExceptStatus(it, words));
+    const counts = { all: base.length, ok: 0, low: 0, out: 0 };
+    for (const it of base) counts[statusOf(it)]++;
+    for (const k of ['all', 'ok', 'low', 'out']) $('#n-' + k).textContent = fmt(counts[k]);
+    for (const t of document.querySelectorAll('.tile')) t.setAttribute('aria-pressed', String(t.dataset.k === S.status));
+
+    const shown = sortItems(S.status === 'all' ? base.slice() : base.filter(it => statusOf(it) === S.status));
+    $('#rows').replaceChildren(...shown.map(rowEl));
+
+    for (const b of document.querySelectorAll('#lhead button')) {
+      if (b.dataset.sort === S.sort) b.setAttribute('aria-sort', S.dir === 1 ? 'ascending' : 'descending');
+      else b.removeAttribute('aria-sort');
+    }
+    const sortVal = S.sort + ':' + S.dir;
+    const sortSel = $('#f-sort');
+    if (Array.from(sortSel.options).some(o => o.value === sortVal)) sortSel.value = sortVal;
+
+    const filtered = S.q.trim() !== '' || S.type !== '' || S.section !== '' || S.status !== 'all' || S.noCode;
+    const line = $('#count-line');
+    line.replaceChildren();
+    const empty = $('#list-empty');
+    empty.replaceChildren();
+    if (!S.itemsSeen) {
+      empty.hidden = false;
+      empty.append(el('strong', { text: 'Loading the inventory' }), tr('Counts appear here in a moment.'));
+    } else if (all.length === 0) {
+      empty.hidden = false;
+      empty.append(el('strong', { text: 'No materials yet' }), tr(S.canWrite ? 'Add the first material to start tracking the yard.' : 'Nothing has been added to this inventory.'));
+    } else if (shown.length === 0) {
+      empty.hidden = false;
+      empty.append(el('strong', { text: 'No materials match' }), tr('Try a different search or clear the filters.'));
+    } else {
+      empty.hidden = true;
+    }
+    if (all.length) {
+      let txt = filtered ? trf('Showing {0} of {1} materials.', fmt(shown.length), fmt(all.length)) : trf('{0} materials.', fmt(all.length));
+      const last = lastChange();
+      if (last) txt += trf(' Last change {0}.', fmtStamp(last));
+      line.append(txt + ' ');
+      if (filtered) line.append(el('button', { type: 'button', id: 'clear-filters', text: 'Clear filters' }));
+    }
+    $('#btn-add').hidden = !S.canWrite || !S.db;
+  }
+
+  function lastChange() {
+    let m = 0;
+    for (const it of S.items.values()) if (num(it.updatedAt) > m) m = num(it.updatedAt);
+    if (S.log.length && num(S.log[0].at) > m) m = num(S.log[0].at);
+    return m;
+  }
+
+  /* ---------- render: activity ---------- */
+
+  function logDetail(e) {
+    const parts = [];
+    if (e.who) parts.push(e.kind === 'receive' ? trf('From {0}', e.who) : e.kind === 'issue' ? trf('To {0}', e.who) : e.who);
+    if (e.ref) parts.push('Ticket ' + e.ref);
+    if (e.note) parts.push(tr(e.note));
+    return parts.join(' · ');
+  }
+  function logEl(e) {
+    const k = KIND[e.kind] || KIND.note;
+    const q = num(e.qty);
+    const sign = e.kind === 'issue' || e.kind === 'remove' ? -1 : e.kind === 'adjust' ? (q < 0 ? -1 : 1) : 1;
+    const row = el('div', { class: 'lrow', role: 'listitem' });
+    const main = el('div', { class: 'l-main' }, el('strong', { text: e.itemName || (e.kind === 'note' ? 'Inventory' : 'Unknown material') }));
+    const detail = logDetail(e);
+    if (detail) main.append(el('span', { text: detail }));
+    if (e.byName) main.append(el('span', { class: 'l-by', text: trf('Logged by {0}', e.byName) }));
+    const qty = el('div', { class: 'l-qty num ' + (e.kind === 'note' || q === 0 ? '' : sign < 0 ? 'minus' : 'plus') });
+    if (e.kind !== 'note') {
+      qty.append((q === 0 ? '' : sign < 0 ? '−' : '+') + fmt(Math.abs(q)), el('span', { class: 'unit', text: e.unit || '' }));
+    }
+    const undo = el('div', { class: 'l-undo' });
+    if (S.canWrite && (e.kind === 'issue' || e.kind === 'receive')) {
+      undo.append(el('button', { type: 'button', class: 'btn small quiet', 'data-undo': e.id, text: 'Undo' }));
+    }
+    row.append(
+      el('div', { class: 'l-when' }, [fmtDay(e.date || isoOf(e.at)), el('small', { text: fmtTime(e.at) })]),
+      el('div', { class: 'l-kind' }, el('span', { class: 'pill ' + k.cls, text: k.label })),
+      main, qty, undo
+    );
+    return row;
+  }
+  S.names = {};
+  function renderActivity() {
+    const words = S.logQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = S.log.filter(e => {
+      if (S.logKind && e.kind !== S.logKind) return false;
+      if (words.length) {
+        const hay = ((e.itemName || '') + ' ' + (e.who || '') + ' ' + (e.ref || '') + ' ' + (e.note || '')).toLowerCase();
+        for (const w of words) if (!hay.includes(w)) return false;
+      }
+      return true;
+    });
+    const box = $('#log');
+    if (!S.logSeen) {
+      box.replaceChildren(el('div', { class: 'empty' }, [el('strong', { text: 'Loading activity' })]));
+    } else if (!shown.length) {
+      box.replaceChildren(el('div', { class: 'empty' }, [
+        el('strong', { text: S.log.length ? 'No activity matches' : 'No activity yet' }),
+        S.log.length ? 'Try a different search.' : 'Issues, deliveries and count corrections show up here.'
+      ]));
+    } else {
+      box.replaceChildren(...shown.map(logEl));
+    }
+    const filtered = words.length > 0 || S.logKind !== '';
+    let txt = filtered ? trf('Showing {0} of {1} entries.', fmt(shown.length), fmt(S.log.length)) : trf(S.log.length === 1 ? '{0} entry.' : '{0} entries.', fmt(S.log.length));
+    if (S.log.length >= LOG_LIMIT) txt += trf(' Only the latest {0} are listed.', LOG_LIMIT);
+    $('#log-count').textContent = S.logSeen ? txt : '';
+    fillWho();
+  }
+  // Names offered for "Issued to": the people with accounts, then names typed before.
+  function fillWho() {
+    fillDatalist($('#who-list'), Array.from(new Set(S.people.concat(S.log.map(e => e.who)).filter(Boolean))).sort(collator.compare).slice(0, 80));
+  }
+
+  /* ---------- render: shell ---------- */
+
+  function render() {
+    S.narrow = CARDS.matches;
+    endSplash();
+    const label = S.site && typeof S.site.label === 'string' ? S.site.label : '';
+    $('#site-label').textContent = label;
+    $('#site-label').hidden = !label;
+    $('#banner').textContent = tr(S.banner);
+    $('#banner').hidden = !S.banner;
+    if (S.me && !canView(S.view)) {
+      S.view = firstView();
+      try { history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
+    }
+    for (const v of VIEWS) {
+      const allowed = !!S.me && canView(v);
+      if (!allowed) wipeView(v);
+      $('#view-' + v).hidden = S.view !== v || !allowed;
+      for (const a of [$('#tab-' + v), $('#bn-' + v)]) {
+        a.hidden = !allowed;
+        if (S.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      }
+    }
+    for (const b of document.querySelectorAll('[data-scan]')) b.hidden = !can('inv');
+    if (!isAdmin() && (S.users.length || $('#users').firstChild)) { S.users = []; S.usersSeen = false; $('#users').replaceChildren(); }
+    if (S.me) {
+      if (S.view === 'inventory') renderInventory();
+      else if (S.view === 'activity') renderActivity();
+      else if (S.view === 'requests') renderRequests();
+      else renderSettings();
+    }
+    if ($('#dlg-txn').open) updateTxnPreview();
+    openPending();
+  }
+
+  // What each page needs. The server enforces the same thing: a page a person may not see gets no data.
+  const VIEWS = ['inventory', 'requests', 'activity', 'settings'];
+  function canView(v) {
+    if (v === 'inventory') return can('inv');
+    if (v === 'requests') return can('req') || can('req_make');
+    if (v === 'activity') return can('log');
+    return v === 'settings';
+  }
+  function firstView() { return VIEWS.find(canView) || 'settings'; }
+  // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
+  const VIEW_BOXES = {
+    inventory: '#rows, #type-chips, #found-card, #found-actions, #mat-list, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
+    requests: '#reqs, #req-count, #req-tiles .n',
+    activity: '#log, #log-count'
+  };
+  function wipeView(v) {
+    if (!VIEW_BOXES[v]) return;
+    for (const box of document.querySelectorAll(VIEW_BOXES[v])) if (box.firstChild) box.replaceChildren();
+  }
+  function setView(v, push) {
+    S.view = VIEWS.indexOf(v) >= 0 && (!S.me || canView(v)) ? v : firstView();
+    if (push) { try { if (location.hash !== '#' + S.view) location.hash = S.view; } catch (e) { /* hash is a convenience */ } }
+    schedule();
+  }
+
+  /* ---------- issue / receive dialog ---------- */
+
+  function updateTxnPreview() {
+    const it = S.items.get(T.id);
+    const box = $('#txn-after');
+    box.replaceChildren();
+    if (!it) { box.textContent = tr('This material is no longer in the inventory.'); return; }
+    const a = avail(it), qty = parseQty($('#txn-qty').value), unit = it.unit ? ' ' + tr(it.unit) : '';
+    box.append(tr('On record now: '), el('strong', { text: fmt(a) + unit }), '.');
+    if (qty > 0) {
+      const next = T.kind === 'issue' ? round4(a - qty) : round4(a + qty);
+      if (next < 0) box.append(trf(' That is {0} more than is on record.', fmt(-next) + unit));
+      else box.append(tr(' After this: '), el('strong', { text: fmt(next) + unit }), '.');
+    }
+  }
+  function openTxn(id, kind) {
+    const it = S.items.get(id);
+    if (!it) return;
+    T.id = id; T.kind = kind;
+    const issue = kind === 'issue';
+    $('#txn-heading').textContent = tr(issue ? 'Issue material' : 'Receive material');
+    $('#txn-item').textContent = it.name || '';
+    $('#txn-qty-label').textContent = it.unit ? trf('Quantity ({0})', tr(it.unit)) : tr('Quantity');
+    $('#txn-who-label').textContent = tr(issue ? 'Issued to' : 'Supplier');
+    $('#txn-ref-wrap').hidden = issue;
+    $('#txn-save').textContent = tr(issue ? 'Issue' : 'Receive');
+    $('#txn-qty').value = '';
+    $('#txn-date').value = today();
+    $('#txn-who').value = '';
+    $('#txn-ref').value = '';
+    $('#txn-note').value = '';
+    showErr($('#txn-err'), '');
+    busy($('#txn-form'), false);
+    fillWho();
+    updateTxnPreview();
+    openDialog($('#dlg-txn'));
+    $('#txn-qty').focus();
+  }
+  $('#txn-qty').addEventListener('input', updateTxnPreview);
+  function stepQty(by) {
+    const box = $('#txn-qty'), cur = parseQty(box.value);
+    const next = Math.max(0, round4((Number.isFinite(cur) ? cur : 0) + by));
+    box.value = next === 0 ? '' : String(next);
+    updateTxnPreview();
+  }
+  $('#txn-minus').addEventListener('click', () => stepQty(-1));
+  $('#txn-plus').addEventListener('click', () => stepQty(1));
+  $('#txn-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#txn-err');
+    const qty = parseQty($('#txn-qty').value);
+    if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#txn-qty').focus(); return; }
+    const date = $('#txn-date').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showErr(err, 'Pick the date this happened.'); $('#txn-date').focus(); return; }
+    showErr(err, '');
+    busy(form, true);
+    try {
+      const it = await postTxn(T.id, T.kind, qty, {
+        date: date, who: clean($('#txn-who').value), ref: clean($('#txn-ref').value), note: clean($('#txn-note').value)
+      });
+      closeDialog($('#dlg-txn'));
+      toast(trf(T.kind === 'issue' ? 'Issued {0} {1} of {2}.' : 'Received {0} {1} of {2}.', fmt(qty), tr(it.unit || ''), it.name || 'material'));
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+
+  /* ---------- add / edit dialog ---------- */
+
+  function openItem(id, preCode) {
+    const it = id == null ? null : S.items.get(id);
+    if (id != null && !it) return;
+    E.id = id; E.moveFrom = null; E.clashId = null; E.codeOnly = false; E.made = false;
+    const adding = !it;
+    $('#it-code').value = adding ? cleanCode(preCode) : (it.code || '');
+    $('#code-confirm').hidden = true;
+    $('#item-heading').textContent = tr(adding ? 'Add material' : 'Edit material');
+    $('#it-name').value = adding ? '' : (it.name || '');
+    $('#it-type').value = adding ? (S.type && S.type !== '__none' ? S.type : '') : (it.type || '');
+    $('#it-unit').value = adding ? 'UNITS' : (it.unit || '');
+    $('#it-section').value = adding ? '' : (it.section || '');
+    $('#it-min').value = adding || !(num(it.min) > 0) ? '' : String(num(it.min));
+    $('#it-received-label').textContent = tr(adding ? 'Quantity on hand now' : 'Quantity received');
+    $('#it-received').value = adding ? '' : String(num(it.received));
+    $('#it-used').value = adding ? '0' : String(num(it.used));
+    $('#it-used-wrap').hidden = adding;
+    $('#it-reason-wrap').hidden = adding;
+    $('#it-reason').value = '';
+    $('#item-history').hidden = adding;
+    $('#item-delete').hidden = adding;
+    $('#item-confirm').hidden = true;
+    showErr($('#item-err'), '');
+    busy($('#item-form'), false);
+    renderLabel();
+    // On a touch screen, opening an existing material should not pop the keyboard.
+    const quiet = TOUCH.matches && !adding;
+    $('#item-heading').toggleAttribute('autofocus', quiet);
+    openDialog($('#dlg-item'));
+    if (quiet) $('#item-heading').focus(); else $('#it-name').focus();
+  }
+  async function submitItem() {
+    const form = $('#item-form'), err = $('#item-err');
+    const adding = E.id == null;
+    const f = {
+      name: up($('#it-name').value), type: up($('#it-type').value), unit: up($('#it-unit').value), section: up($('#it-section').value),
+      received: $('#it-received').value.trim() === '' ? 0 : parseQty($('#it-received').value),
+      used: adding || $('#it-used').value.trim() === '' ? 0 : parseQty($('#it-used').value),
+      min: $('#it-min').value.trim() === '' ? null : parseQty($('#it-min').value),
+      reason: clean($('#it-reason').value),
+      code: cleanCode($('#it-code').value), moveFrom: null
+    };
+    if (!f.name) { showErr(err, 'Give the material a name.'); $('#it-name').focus(); return; }
+    if (!(f.received >= 0) || !(f.used >= 0)) { showErr(err, 'Quantities must be zero or more.'); return; }
+    if (f.used > f.received) { showErr(err, 'Used can\'t be more than received.'); $('#it-used').focus(); return; }
+    if (f.min != null && !(f.min >= 0)) { showErr(err, 'The alert level must be zero or more.'); $('#it-min').focus(); return; }
+    if (f.min === 0) f.min = null;
+    if (f.code.length > MAX_CODE) { showErr(err, trf('That QR code text is too long. Keep it under {0} characters.', MAX_CODE)); $('#it-code').focus(); return; }
+    const clash = itemByCode(f.code, E.id);
+    if (clash && E.moveFrom !== clash.id) {
+      showErr(err, '');
+      E.clashId = clash.id; E.codeOnly = false;
+      $('#code-confirm-text').textContent = trf('This QR code is already on {0}. Move it to this material?', clash.name || tr('another material'));
+      $('#code-confirm').hidden = false;
+      $('#code-move').focus();
+      return;
+    }
+    if (clash) f.moveFrom = clash.id;
+    $('#code-confirm').hidden = true;
+    showErr(err, '');
+    busy(form, true);
+    try {
+      const savedId = await saveItem(E.id, f);
+      const showLabel = adding && E.made && f.code !== '' && savedId != null;
+      closeDialog($('#dlg-item'));
+      toast(trf(adding ? 'Added {0}.' : 'Saved {0}.', f.name));
+      if (showLabel) openItem(savedId);     // a code made for a new material: show its label now that it is saved
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  }
+  $('#item-form').addEventListener('submit', ev => { ev.preventDefault(); submitItem(); });
+  $('#code-move').addEventListener('click', () => { E.moveFrom = E.clashId; if (E.codeOnly) saveCodeNow(); else submitItem(); });
+  $('#code-keep').addEventListener('click', () => {
+    const it = E.id == null ? null : S.items.get(E.id);
+    $('#it-code').value = it ? (it.code || '') : '';
+    codeFieldChanged();
+    $('#it-code').focus();
+  });
+  $('#item-delete').addEventListener('click', () => { $('#item-confirm').hidden = false; $('#item-delete-no').focus(); });
+  $('#item-delete-no').addEventListener('click', () => { $('#item-confirm').hidden = true; });
+  $('#item-delete-yes').addEventListener('click', async () => {
+    const form = $('#item-form'), it = S.items.get(E.id);
+    busy(form, true);
+    try {
+      await deleteItem(E.id);
+      closeDialog($('#dlg-item'));
+      toast(trf('Deleted {0}.', it && it.name ? it.name : tr('the material')));
+    } catch (e) {
+      showErr($('#item-err'), explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  $('#item-history').addEventListener('click', () => {
+    const it = S.items.get(E.id);
+    closeDialog($('#dlg-item'));
+    S.logQ = it && it.name ? it.name : '';
+    S.logKind = '';
+    $('#log-q').value = S.logQ;
+    $('#log-kind').value = '';
+    setView('activity', true);
+  });
+  for (const b of document.querySelectorAll('[data-close]')) {
+    b.addEventListener('click', () => closeDialog(b.closest('dialog')));
+  }
+
+  /* ---------- QR codes: read from a photo ---------- */
+
+  // Hosted pages can't open a live camera view, so a scan is a photo: the file input opens the camera on phones and tablets.
+  // Some labels hold this page's address with the code after the #: keep only the code.
+  function cleanCode(s) {
+    const v = String(s == null ? '' : s).trim();
+    const m = /^https:\/\/claude\.ai\/artifact\/[^\s#?]+#([A-Za-z0-9-]+)$/i.exec(v);
+    return m ? m[1] : v;
+  }
+  function itemByCode(code, exceptId) {
+    if (!code) return null;
+    const want = code.toLowerCase();
+    for (const it of S.items.values()) if (it.id !== exceptId && String(it.code || '').toLowerCase() === want) return it;
+    return null;
+  }
+  function newCode() {
+    const abc = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // no 0/O or 1/I, so a code can be read aloud
+    const buf = new Uint32Array(6);
+    for (let tries = 0; tries < 40; tries++) {
+      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
+      else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 4294967296);
+      let s = 'MAG-';
+      for (let i = 0; i < buf.length; i++) s += abc[buf[i] % abc.length];
+      if (!itemByCode(s)) return s;
+    }
+    return 'MAG-' + Date.now().toString(36).toUpperCase();
+  }
+
+  async function loadPicture(file) {
+    if (typeof createImageBitmap === 'function') {
+      try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { /* try the plain image route */ }
+    }
+    return await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('picture')); };
+      img.src = url;
+    });
+  }
+  function pixelsOf(src, maxSide, crop) {
+    const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+    const cw = Math.max(1, Math.round(sw * crop)), ch = Math.max(1, Math.round(sh * crop));
+    const k = Math.min(1, maxSide / Math.max(cw, ch));
+    const w = Math.max(1, Math.round(cw * k)), h = Math.max(1, Math.round(ch * k));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(src, Math.round((sw - cw) / 2), Math.round((sh - ch) / 2), cw, ch, 0, 0, w, h);
+    return ctx.getImageData(0, 0, w, h);
+  }
+  async function decodeFile(file) {
+    let src;
+    try { src = await loadPicture(file); }
+    catch (e) { throw userErr('That photo could not be opened. Try taking it again.'); }
+    try {
+      if ('BarcodeDetector' in window) {
+        try {
+          const found = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(src);
+          const hit = (found || []).find(f => f && f.rawValue);
+          if (hit) return hit.rawValue;
+        } catch (e) { /* fall through to the script reader */ }
+      }
+      if (typeof window.jsQR !== 'function') throw userErr('The code reader did not load. Check the connection, reload the page, or type the code instead.');
+      // whole photo at a few sizes, then the middle of it: [longest side in px, share of the photo]
+      for (const pass of [[1200, 1], [800, 1], [1800, 1], [1400, 0.6], [1000, 0.35], [600, 1], [700, 0.6]]) {
+        const px = pixelsOf(src, pass[0], pass[1]);
+        const hit = window.jsQR(px.data, px.width, px.height, { inversionAttempts: 'attemptBoth' });
+        if (hit && hit.data) return hit.data;
+        await sleep(0);
+      }
+      return null;
+    } finally {
+      if (src && typeof src.close === 'function') src.close();
+    }
+  }
+
+  /* ---------- QR codes: scan dialog ---------- */
+
+  function scanShow(which) {
+    for (const k of ['start', 'busy', 'found', 'unknown']) $('#scan-' + k).hidden = k !== which;
+    $('#scan-again').hidden = which === 'start' || which === 'busy';
+    if (which === 'start') resumeLive(); else stopLive();
+  }
+  function scanReset(msg) {
+    Q.run++;
+    Q.code = ''; Q.confirmId = null;
+    $('#scan-heading').textContent = tr(Q.mode === 'field' ? 'Scan a code for this material' : 'Scan a QR code');
+    $('#scan-text').value = '';
+    showErr($('#scan-err'), msg || '');
+    scanShow('start');
+  }
+  function openCamera() {
+    try { $('#scan-cam').click(); } catch (e) { /* the buttons in the dialog still work */ }
+  }
+  function openScan(mode, quiet) {
+    Q.mode = mode === 'field' ? 'field' : 'lookup';
+    Q.quiet = !!quiet;
+    scanReset('');
+    openDialog($('#dlg-scan'));
+    $('#scan-heading').focus();
+    if (quiet || !TOUCH.matches) return;
+    // On a phone or tablet the camera opens right away and reads the code as soon as it is in view.
+    // Where the browser has no live camera for this page, the phone's own camera takes a photo.
+    if (liveOK()) resumeLive(); else openCamera();
+  }
+
+  /* ---------- QR codes: live camera ---------- */
+
+  const LIVE = { stream: null, starting: false, timer: 0, det: null, canvas: null };
+  function liveOK() {
+    return window.isSecureContext !== false && !!(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+  }
+  function stopLive() {
+    clearTimeout(LIVE.timer);
+    LIVE.timer = 0;
+    if (LIVE.stream) {
+      for (const t of LIVE.stream.getTracks()) { try { t.stop(); } catch (e) { /* already stopped */ } }
+      LIVE.stream = null;
+    }
+    const v = $('#scan-video');
+    try { v.pause(); } catch (e) { /* not playing */ }
+    v.srcObject = null;
+    $('#scan-live').hidden = true;
+    $('#scan-take').hidden = false;
+  }
+  function resumeLive() {
+    if (!TOUCH.matches || Q.quiet || !liveOK()) return;
+    if (!$('#dlg-scan').open || $('#scan-start').hidden || document.visibilityState === 'hidden') return;
+    startLive();
+  }
+  async function startLive() {
+    if (LIVE.stream || LIVE.starting) return;
+    LIVE.starting = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (!$('#dlg-scan').open || $('#scan-start').hidden) { for (const t of stream.getTracks()) t.stop(); return; }
+      LIVE.stream = stream;
+      const v = $('#scan-video');
+      v.srcObject = stream;
+      $('#scan-live').hidden = false;
+      $('#scan-take').hidden = true;
+      try { await v.play(); } catch (e) { /* plays once it can */ }
+      if (!LIVE.det && 'BarcodeDetector' in window) {
+        try { LIVE.det = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { LIVE.det = null; }
+      }
+      tickLive();
+    } catch (e) {
+      /* no camera, or not allowed: the photo buttons are still there */
+    } finally {
+      LIVE.starting = false;
+    }
+  }
+  function tickLive() {
+    clearTimeout(LIVE.timer);
+    LIVE.timer = setTimeout(async () => {
+      const v = $('#scan-video'), stream = LIVE.stream;
+      if (!stream) return;
+      let code = '';
+      if (v.readyState >= 2 && v.videoWidth > 0) {
+        try {
+          if (LIVE.det) {
+            const hit = await LIVE.det.detect(v);
+            if (hit && hit.length) code = hit[0].rawValue || '';
+          }
+          if (!code && typeof window.jsQR === 'function') {
+            const scale = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
+            const c = LIVE.canvas || (LIVE.canvas = document.createElement('canvas'));
+            c.width = Math.max(1, Math.round(v.videoWidth * scale));
+            c.height = Math.max(1, Math.round(v.videoHeight * scale));
+            const g = c.getContext('2d', { willReadFrequently: true });
+            g.drawImage(v, 0, 0, c.width, c.height);
+            const px = g.getImageData(0, 0, c.width, c.height);
+            const hit = window.jsQR(px.data, px.width, px.height, { inversionAttempts: 'dontInvert' });
+            if (hit && hit.data) code = hit.data;
+          }
+        } catch (e) { /* try the next frame */ }
+      }
+      if (LIVE.stream !== stream) return;
+      if (code && cleanCode(code)) { Q.run++; stopLive(); gotCode(code); return; }
+      tickLive();
+    }, 140);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopLive(); else resumeLive(); });
+  async function handleScanFile(file) {
+    if (!file) return;
+    const run = ++Q.run;
+    showErr($('#scan-err'), '');
+    scanShow('busy');
+    let code = null, msg = '';
+    try { code = await decodeFile(file); }
+    catch (e) { msg = e && e.userMessage ? e.userMessage : 'That photo could not be read. Try taking it again.'; }
+    if (run !== Q.run || !$('#dlg-scan').open) return;
+    if (!code) {
+      showErr($('#scan-err'), msg || 'No QR code found in that photo. Move closer so the code fills most of the frame, hold steady, and try again.');
+      scanShow('start');
+      return;
+    }
+    gotCode(code);
+  }
+  function gotCode(raw) {
+    const code = cleanCode(raw);
+    if (!code) { showErr($('#scan-err'), 'Type the code first.'); scanShow('start'); return; }
+    if (code.length > MAX_CODE) { showErr($('#scan-err'), 'That code holds more text than a material tag can use.'); scanShow('start'); return; }
+    if (Q.mode === 'field') {
+      closeDialog($('#dlg-scan'));
+      $('#it-code').value = code;
+      codeFieldChanged();
+      if (E.id != null) saveCodeNow();
+      return;
+    }
+    const it = itemByCode(code);
+    if (it) showFound(it.id); else showUnknown(code);
+  }
+  function showFound(id) {
+    const it = S.items.get(id);
+    if (!it) { scanReset('That material is no longer in the inventory.'); return; }
+    const a = avail(it), st = statusOf(it);
+    $('#scan-heading').textContent = tr('Material found');
+    const card = $('#found-card');
+    card.dataset.status = st;
+    card.replaceChildren(
+      el('p', { class: 'found-name', text: it.name || 'Unnamed material' }),
+      el('span', { class: 'sub', text: [it.type || tr('No type'), it.section ? trf('Section {0}', it.section) : ''].filter(Boolean).join(' · ') }),
+      el('div', { class: 'found-qty' }, [
+        el('strong', { text: fmt(a) }),
+        el('span', { class: 'unit', text: trf('{0} available', tr(it.unit || '')).trim() }),
+        st === 'out' ? el('span', { class: 'pill out', text: 'Out of stock' }) : st === 'low' ? el('span', { class: 'pill low', text: 'Low' }) : null
+      ])
+    );
+    const acts = $('#found-actions');
+    acts.replaceChildren();
+    if (S.canWrite && S.db) {
+      acts.append(
+        el('button', { type: 'button', class: 'btn primary big', 'data-found': 'issue', 'data-id': id, disabled: a <= 0, text: 'Issue' }),
+        el('button', { type: 'button', class: 'btn big', 'data-found': 'receive', 'data-id': id, text: 'Receive' }),
+        el('button', { type: 'button', class: 'btn big', 'data-found': 'edit', 'data-id': id, text: 'Edit' })
+      );
+    } else if (can('req_make')) {
+      acts.append(el('button', { type: 'button', class: 'btn primary big', 'data-found': 'request', 'data-id': id, text: 'Request' }));
+    }
+    scanShow('found');
+  }
+  function showUnknown(code) {
+    Q.code = code; Q.confirmId = null;
+    const can = S.canWrite && !!S.db;
+    $('#scan-heading').textContent = tr('New code');
+    $('#unknown-code').textContent = code;
+    $('#unknown-hint').textContent = tr('This code is not on a material yet.');
+    $('#assign-box').hidden = !can;
+    $('#assign-q').value = '';
+    showErr($('#assign-err'), '');
+    renderAssignList();
+    scanShow('unknown');
+  }
+  function renderAssignList() {
+    const words = $('#assign-q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let arr = Array.from(S.items.values());
+    if (words.length) {
+      arr = arr.filter(it => {
+        const hay = ((it.name || '') + ' ' + (it.type || '') + ' ' + (it.section || '')).toLowerCase();
+        return words.every(w => hay.includes(w));
+      });
+    }
+    // materials that still need a code come first
+    arr.sort((a, b) => (a.code ? 1 : 0) - (b.code ? 1 : 0) || collator.compare(a.name || '', b.name || ''));
+    const total = arr.length, shown = arr.slice(0, 8);
+    const box = $('#assign-list');
+    box.replaceChildren(...shown.map(it => {
+      if (Q.confirmId === it.id) {
+        return el('div', { class: 'confirm' }, [
+          el('p', { text: trf('{0} already has a QR code. Replace it with this one?', it.name || tr('This material')) }),
+          el('button', { type: 'button', class: 'btn danger', 'data-assign': it.id, 'data-sure': '1', text: 'Replace code' }),
+          el('button', { type: 'button', class: 'btn', 'data-assign-cancel': '1', text: 'Keep it' })
+        ]);
+      }
+      return el('button', { type: 'button', class: 'pick-item', 'data-assign': it.id }, [
+        el('strong', { text: it.name || 'Unnamed material' }),
+        el('span', { text: [it.type || tr('No type'), it.section ? trf('Section {0}', it.section) : '', it.code ? tr('Already has a QR code') : ''].filter(Boolean).join(' · ') })
+      ]);
+    }));
+    if (!total) box.append(el('p', { class: 'pick-note', text: 'No materials match that search.' }));
+    else if (total > shown.length) box.append(el('p', { class: 'pick-note', text: trf('Showing {0} of {1}.', shown.length, fmt(total)) }));
+  }
+
+  for (const b of document.querySelectorAll('[data-scan]')) b.addEventListener('click', () => openScan('lookup'));
+  $('#scan-take').addEventListener('click', openCamera);
+  $('#scan-pick').addEventListener('click', () => { try { $('#scan-file').click(); } catch (e) { /* nothing to open */ } });
+  for (const id of ['#scan-cam', '#scan-file']) {
+    $(id).addEventListener('change', ev => {
+      const file = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      handleScanFile(file);
+    });
+  }
+  $('#scan-manual').addEventListener('submit', ev => { ev.preventDefault(); Q.run++; gotCode($('#scan-text').value); });
+  $('#scan-again').addEventListener('click', () => { Q.quiet = false; scanReset(''); if (TOUCH.matches && !liveOK()) openCamera(); });
+  $('#dlg-scan').addEventListener('close', () => { Q.run++; stopLive(); });
+  $('#found-actions').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-found]');
+    if (!b || b.disabled) return;
+    closeDialog($('#dlg-scan'));
+    if (b.dataset.found === 'edit') openItem(b.dataset.id);
+    else if (b.dataset.found === 'request') openReq(null, S.items.get(b.dataset.id));
+    else openTxn(b.dataset.id, b.dataset.found);
+  });
+  $('#assign-q').addEventListener('input', () => { Q.confirmId = null; renderAssignList(); });
+  $('#assign-new').addEventListener('click', () => { const code = Q.code; closeDialog($('#dlg-scan')); openItem(null, code); });
+  $('#assign-list').addEventListener('click', async ev => {
+    if (ev.target.closest('[data-assign-cancel]')) { Q.confirmId = null; renderAssignList(); return; }
+    const b = ev.target.closest('[data-assign]');
+    if (!b || b.disabled) return;
+    const id = b.dataset.assign, it = S.items.get(id), code = Q.code;
+    if (!it || !code) return;
+    if (it.code && !b.dataset.sure) { Q.confirmId = id; renderAssignList(); return; }
+    const other = itemByCode(code, id);
+    if (other) { showErr($('#assign-err'), trf('That code was just put on {0}.', other.name || tr('another material'))); return; }
+    showErr($('#assign-err'), '');
+    for (const x of $('#assign-list').querySelectorAll('button')) x.disabled = true;
+    try {
+      await setCode(id, code);
+      toast(trf('QR code assigned to {0}.', it.name || tr('the material')));
+      if ($('#dlg-scan').open) showFound(id);
+    } catch (e) {
+      Q.confirmId = null;
+      renderAssignList();
+      showErr($('#assign-err'), explain(e));
+    }
+  });
+
+  /* ---------- QR codes: the code field and printable label in the edit dialog ---------- */
+
+  const FONT_LABEL = '"Barlow", "Segoe UI", Arial, sans-serif';
+  const FONT_MONO = 'ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace';
+  let labelLogo = null, labelLogoAsked = false, labelTimer = 0;
+  function askLabelLogo() {
+    if (labelLogoAsked) return;
+    labelLogoAsked = true;
+    const img = new Image();
+    img.onload = () => { labelLogo = img; if ($('#dlg-item').open) renderLabel(); };
+    img.src = 'assets/magnum-logo-horizontal-blue.png';
+  }
+  function qrOf(text) {
+    const make = window.qrcode;
+    if (typeof make !== 'function') return null;
+    try {
+      if (make.stringToBytesFuncs && make.stringToBytesFuncs['UTF-8']) make.stringToBytes = make.stringToBytesFuncs['UTF-8'];
+      const q = make(0, 'M');
+      q.addData(text);
+      q.make();
+      return q;
+    } catch (e) { return null; }
+  }
+  function wrapLines(ctx, text, maxW) {
+    const out = [];
+    let line = '';
+    for (const word of String(text).split(/\s+/).filter(Boolean)) {
+      let w = word;
+      while (w.length > 1 && ctx.measureText(w).width > maxW) {     // one word wider than the column
+        let n = w.length - 1;
+        while (n > 1 && ctx.measureText(w.slice(0, n)).width > maxW) n--;
+        if (line) { out.push(line); line = ''; }
+        out.push(w.slice(0, n));
+        w = w.slice(n);
+      }
+      const joined = line ? line + ' ' + w : w;
+      if (!line || ctx.measureText(joined).width <= maxW) line = joined;
+      else { out.push(line); line = w; }
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  function fitText(ctx, text, maxW) {
+    let t = String(text);
+    if (ctx.measureText(t).width <= maxW) return t;
+    while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t + '…';
+  }
+  // A 3.5 x 2 inch label at 300 dpi: code on the left, Magnum logo, material and code text on the right.
+  function drawLabel(code, name, meta) {
+    const q = qrOf(code);
+    if (!q) return null;
+    const W = 1050, H = 600, pad = 40;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#0F1B42';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, W - 6, H - 6);
+
+    const n = q.getModuleCount(), box = H - pad * 2;
+    const cell = Math.max(1, Math.floor(box / (n + 4)));
+    const ox = pad + Math.floor((box - cell * n) / 2), oy = pad + Math.floor((box - cell * n) / 2);
+    ctx.fillStyle = '#000000';
+    for (let r = 0; r < n; r++) {
+      for (let col = 0; col < n; col++) if (q.isDark(r, col)) ctx.fillRect(ox + col * cell, oy + r * cell, cell, cell);
+    }
+
+    const x = pad + box + 36, maxW = W - x - pad;
+    ctx.textBaseline = 'top';
+    let y = pad;
+    if (labelLogo && labelLogo.naturalWidth) {
+      const lw = Math.min(310, maxW), lh = Math.round(lw * labelLogo.naturalHeight / labelLogo.naturalWidth);
+      ctx.drawImage(labelLogo, x - 6, y - 12, lw, lh);
+      y += lh - 4;
+    } else {
+      ctx.fillStyle = '#1D479C';
+      ctx.font = '700 36px ' + FONT_LABEL;
+      ctx.fillText('MAGNUM ELECTRIC', x, y);
+      y += 62;
+    }
+    const codeTop = H - pad - 40, metaTop = codeTop - (meta ? 48 : 0);
+    const room = metaTop - 14 - y;
+    let size = 22, lines = [];
+    for (const s of [52, 46, 40, 34, 30, 26, 22]) {
+      ctx.font = '700 ' + s + 'px ' + FONT_LABEL;
+      size = s; lines = wrapLines(ctx, name, maxW);
+      if (lines.length * s * 1.14 <= room) break;
+    }
+    const fits = Math.max(1, Math.floor(room / (size * 1.14)));
+    if (lines.length > fits) { lines = lines.slice(0, fits); lines[fits - 1] = fitText(ctx, lines[fits - 1] + ' …', maxW); }
+    ctx.fillStyle = '#0F1B42';
+    lines.forEach((ln, i) => ctx.fillText(ln, x, y + i * size * 1.14));
+    if (meta) {
+      ctx.fillStyle = '#55607C';
+      ctx.font = '600 26px ' + FONT_LABEL;
+      ctx.fillText(fitText(ctx, meta, maxW), x, metaTop);
+    }
+    ctx.fillStyle = '#0F1B42';
+    ctx.font = '700 34px ' + FONT_MONO;
+    ctx.fillText(fitText(ctx, code, maxW), x, codeTop);
+    return c;
+  }
+  function storedCode() {
+    const it = E.id == null ? null : S.items.get(E.id);
+    return it ? cleanCode(it.code) : '';
+  }
+  function renderLabel() {
+    const code = cleanCode($('#it-code').value), box = $('#label-box');
+    $('#it-code-new').hidden = code !== '';
+    E.label = null;
+    // The label only shows for a code already saved on this material, so a label on screen always scans.
+    if (!code || code !== storedCode()) { box.hidden = true; return; }
+    askLabelLogo();
+    const section = up($('#it-section').value);
+    const c = drawLabel(code, up($('#it-name').value) || 'MATERIAL', [up($('#it-type').value), section ? trf('SECTION {0}', section) : ''].filter(Boolean).join(' · '));
+    if (!c) { box.hidden = true; return; }
+    E.label = c;
+    $('#label-img').src = c.toDataURL('image/png');
+    $('#label-save').hidden = !S.downloads;
+    box.hidden = false;
+  }
+  function codeFieldChanged() {
+    E.moveFrom = null; E.codeOnly = false;
+    $('#code-confirm').hidden = true;
+    renderLabel();
+  }
+  // A code made or scanned for a material already in the inventory is saved on it straight away.
+  async function saveCodeNow() {
+    const id = E.id, form = $('#item-form'), err = $('#item-err');
+    const code = cleanCode($('#it-code').value);
+    if (id == null || !code || code === storedCode()) return;
+    if (code.length > MAX_CODE) { showErr(err, trf('That QR code text is too long. Keep it under {0} characters.', MAX_CODE)); return; }
+    const clash = itemByCode(code, id);
+    if (clash && E.moveFrom !== clash.id) {
+      showErr(err, '');
+      E.clashId = clash.id; E.codeOnly = true;
+      $('#code-confirm-text').textContent = trf('This QR code is already on {0}. Move it to this material?', clash.name || tr('another material'));
+      $('#code-confirm').hidden = false;
+      $('#code-move').focus();
+      return;
+    }
+    $('#code-confirm').hidden = true;
+    showErr(err, '');
+    busy(form, true);
+    try {
+      if (clash) await clearCode(clash.id);
+      await setCode(id, code);
+      toast('QR code saved.');
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+      if (E.id === id && $('#dlg-item').open) { E.moveFrom = null; E.codeOnly = false; renderLabel(); }
+    }
+  }
+  function labelSoon() { clearTimeout(labelTimer); labelTimer = setTimeout(renderLabel, 200); }
+  $('#it-code').addEventListener('input', () => { E.moveFrom = null; $('#code-confirm').hidden = true; labelSoon(); });
+  for (const id of ['#it-name', '#it-type', '#it-section']) $(id).addEventListener('input', labelSoon);
+  $('#it-code-scan').addEventListener('click', () => openScan('field'));
+  $('#it-code-new').addEventListener('click', () => {
+    $('#it-code').value = newCode();
+    codeFieldChanged();
+    if (E.id == null) E.made = true; else saveCodeNow();
+  });
+  $('#label-save').addEventListener('click', () => {
+    if (!E.label || !S.downloads) return;
+    const base = (up($('#it-name').value) || 'material').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'material';
+    E.label.toBlob(async blob => {
+      if (!blob) { toast('The label could not be made.'); return; }
+      try {
+        await S.downloads.save({ filename: 'qr-label-' + base + '.png', data: blob });
+      } catch (e) {
+        if (!e || e.code !== 'declined') toast('The label could not be saved from this view.');
+      }
+    }, 'image/png');
+  });
+
+  /* ---------- export ---------- */
+
+  function csvCell(v) {
+    let s = v == null ? '' : String(v);
+    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+  function toCsv(rows) { return '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
+  // Files are handed to the browser as a download.
+  S.downloads = {
+    save: async function (o) {
+      const blob = o.data instanceof Blob ? o.data : new Blob([o.data], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = o.filename;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  };
+  async function saveFile(name, text) {
+    try {
+      await S.downloads.save({ filename: name, data: text });
+    } catch (e) {
+      toast('The file could not be saved from this view.');
+    }
+  }
+  $('#exp-requests').addEventListener('click', () => {
+    const rows = [['NEEDED BY', 'MATERIAL', 'QUANTITY', 'UNIT / PACKAGING', 'STATUS', 'REQUESTED BY', 'REQUESTED ON', 'NOTE', 'PO', 'EXPECTED ON SITE']];
+    const list = Array.from(S.requests.values()).sort((a, b) => (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at));
+    for (const r of list) {
+      rows.push([r.needed || '', r.name || '', num(r.qty), r.unit || '', (RSTAT[r.status] || RSTAT.open).label, r.byName || '', r.at ? isoOf(r.at) : '', r.note || '', r.po || '', r.eta || '']);
+    }
+    saveFile('material-requests-' + today() + '.csv', toCsv(rows));
+  });
+  $('#exp-inventory').addEventListener('click', () => {
+    const rows = [['MATERIAL', 'TYPE OF MATERIAL', 'QUANTITY RECEIVED', 'UNIT / PACKAGING', 'QUANTITY USED', 'QUANTITY AVAILABLE', '% REMAINING', 'SECTION', 'QR CODE']];
+    const items = Array.from(S.items.values()).sort((a, b) => collator.compare(a.name || '', b.name || ''));
+    for (const it of items) {
+      const p = pct(it);
+      rows.push([it.name || '', it.type || '', num(it.received), it.unit || '', num(it.used), avail(it), p == null ? '' : Math.round(p * 100) + '%', it.section || '', it.code || '']);
+    }
+    saveFile('material-inventory-' + today() + '.csv', toCsv(rows));
+  });
+  $('#exp-activity').addEventListener('click', () => {
+    const rows = [['DATE', 'ACTIVITY', 'MATERIAL', 'QUANTITY', 'UNIT / PACKAGING', 'ISSUED TO / SUPPLIER', 'TICKET / PO', 'NOTE', 'LOGGED BY', 'LOGGED AT']];
+    for (const e of S.log) {
+      const q = num(e.qty);
+      const signed = e.kind === 'issue' || e.kind === 'remove' ? -Math.abs(q) : q;
+      rows.push([e.date || isoOf(e.at), (KIND[e.kind] || KIND.note).label, e.itemName || '', e.kind === 'note' ? '' : signed, e.unit || '', e.who || '', e.ref || '', e.note || '', e.byName || '', e.at ? new Date(e.at).toLocaleString('en-US') : '']);
+    }
+    saveFile('material-activity-' + today() + '.csv', toCsv(rows));
+  });
+  /* ---------- sign in ---------- */
+
+  const GATE = { mode: 'wait', msg: '' };
+  function showGate(mode, msg) {
+    GATE.mode = mode;
+    GATE.msg = msg || '';
+    S.gate = true;
+    const setup = mode === 'setup', form = setup || mode === 'signin';
+    $('#gate-heading').textContent = tr(setup ? 'Create the admin account' : 'Sign in');
+    $('#gate-heading').hidden = !form;
+    $('#gate-name-wrap').hidden = !setup;
+    $('#gate-fields').hidden = !form;
+    $('#gate-go').hidden = !form;
+    $('#gate-go').textContent = tr(setup ? 'Create account' : 'Sign in');
+    $('#gate-pass').setAttribute('autocomplete', setup ? 'new-password' : 'current-password');
+    showErr($('#gate-err'), GATE.msg);
+    $('#gate-form').hidden = !form && !GATE.msg;
+    $('#gate').hidden = false;
+    document.body.classList.add('gated');
+  }
+  function hideGate() {
+    S.gate = false;
+    $('#gate').hidden = true;
+    $('#gate-pass').value = '';
+    document.body.classList.remove('gated');
+  }
+  function signedIn(token, me) {
+    S.token = token; keep(TOKEN_KEY, token);
+    S.me = me; keep(ME_KEY, JSON.stringify(me));
+    S.db = true;
+    S.canWrite = can('inv_edit');
+    resetData();
+    hideGate();
+    $('#gate-user').value = '';
+    $('#gate-name').value = '';
+    if (!canView(S.view)) S.view = firstView();
+    schedule();
+    syncNow();
+    poll();
+  }
+  function signedOut(msg) {
+    S.token = ''; keep(TOKEN_KEY, ''); keep(ME_KEY, '');
+    S.me = null; S.db = null; S.canWrite = false;
+    S.names = {};
+    resetData();
+    stopLive();
+    for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
+    // Nothing the last person could see stays in the page for the next one on this device.
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #users, #type-chips, #found-card, #found-actions, datalist')) box.replaceChildren();
+    for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
+    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty')) n.textContent = '';
+    for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
+    delete $('#site-input').dataset.sig;
+    S.site = null; S.banner = '';
+    S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
+    S.reqStatus = 'all'; S.reqConfirm = null; S.usersErr = '';
+    $('#q').value = ''; $('#log-q').value = '';
+    $('#btn-add').hidden = true; $('#btn-request').hidden = true;
+    for (const o of Array.from($('#f-section').options).slice(1)) o.remove();
+    showGate('signin', msg || '');
+    schedule();
+  }
+  async function start() {
+    render();
+    if (!configured()) { showGate('config', 'This app is not connected to its database yet.'); return; }
+    const t = kept(TOKEN_KEY);
+    if (t) {
+      S.token = t; S.db = true;
+      try { S.me = JSON.parse(kept(ME_KEY) || 'null'); } catch (e) { S.me = null; }
+      S.canWrite = can('inv_edit');
+      poll();
+      schedule();
+      await syncNow();
+      if (S.token) return;
+      // The saved sign-in was turned down. If the database has no accounts at all, this is a first-time setup.
+      try {
+        const st = await rpc('mm_status', {});
+        if (st && st.setup && !S.token) showGate('setup', '');
+      } catch (e) { /* the sign-in form is already up */ }
+      return;
+    }
+    showGate('wait', '');
+    try {
+      const st = await rpc('mm_status', {});
+      showGate(st && st.setup ? 'setup' : 'signin', '');
+    } catch (e) {
+      showGate('signin', explain(e));
+    }
+    if (!TOUCH.matches) (GATE.mode === 'setup' ? $('#gate-name') : $('#gate-user')).focus();
+  }
+  $('#gate-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (GATE.mode !== 'signin' && GATE.mode !== 'setup') return;
+    const form = ev.currentTarget, err = $('#gate-err'), setup = GATE.mode === 'setup';
+    const name = clean($('#gate-name').value), user = $('#gate-user').value.trim(), pass = $('#gate-pass').value;
+    if (setup && !name) { showErr(err, 'Enter a name.'); $('#gate-name').focus(); return; }
+    if (!user) { showErr(err, 'Enter your username.'); $('#gate-user').focus(); return; }
+    if (!pass) { showErr(err, 'Enter your password.'); $('#gate-pass').focus(); return; }
+    if (setup && pass.length < 8) { showErr(err, 'Passwords need at least 8 characters.'); $('#gate-pass').focus(); return; }
+    showErr(err, '');
+    busy(form, true);
+    try {
+      const out = setup
+        ? await rpc('mm_setup', { p_username: user, p_name: name, p_password: pass })
+        : await rpc('mm_login', { p_username: user, p_password: pass });
+      signedIn(out.token, out.me);
+    } catch (e) {
+      if (e.code === 'setup_done') showGate('signin', explain(e));
+      else { GATE.msg = explain(e); showErr(err, GATE.msg); if (e.code === 'bad_login' || e.code === 'locked') $('#gate-pass').value = ''; }
+    } finally {
+      busy(form, false);
+    }
+  });
+
+  /* ---------- requests ---------- */
+
+  const RSTAT = {
+    open: { label: 'Not ordered', cls: 's-open' },
+    ordered: { label: 'Ordered', cls: 's-ordered' },
+    received: { label: 'Received', cls: 's-received' }
+  };
+  const R = { id: null };     // open request dialog (null id = new)
+  const O = { id: null };     // open "mark ordered" dialog
+  function addDays(iso, n) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    return isoOf(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n).getTime());
+  }
+  function fmtLongDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return '';
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' });
+  }
+  function itemByName(name) {
+    const n = up(name);
+    if (!n) return null;
+    for (const it of S.items.values()) if (up(it.name) === n) return it;
+    return null;
+  }
+  function reqBtn(act, id, text, cls) {
+    return el('button', { type: 'button', class: 'btn small' + (cls ? ' ' + cls : ''), 'data-req': act, 'data-id': id, text: text });
+  }
+  function reqEl(r, dated) {
+    const st = RSTAT[r.status] || RSTAT.open;
+    const it = r.itemId ? S.items.get(r.itemId) : null;
+    const row = el('div', { class: 'req', role: 'listitem', 'data-status': r.status });
+    const main = el('div', { class: 'req-main' }, el('strong', { text: r.name || '' }));
+    const line = [];
+    if (dated) line.push(trf('Needed {0}', fmtDay(r.needed)));
+    line.push(trf('Requested by {0}', r.byName || ''));
+    line.push(fmtDay(isoOf(r.at)));
+    main.append(el('span', { text: line.join(' · ') }));
+    if (r.note) main.append(el('span', { text: r.note }));
+    const ord = [];
+    if (r.status !== 'open' && r.po) ord.push(trf('PO {0}', r.po));
+    if (r.status === 'ordered' && r.eta) ord.push(trf('Expected {0}', fmtDay(r.eta)));
+    if (ord.length) main.append(el('span', { text: ord.join(' · ') }));
+    if (it && r.status !== 'received') main.append(el('span', { text: trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim() }));
+    row.append(main, el('div', { class: 'req-side' }, [
+      el('div', { class: 'req-qty num' }, [fmt(r.qty), el('span', { class: 'unit', text: r.unit || '' })]),
+      el('span', { class: 'pill ' + st.cls, text: st.label })
+    ]));
+    if (S.reqConfirm === r.id) {
+      row.append(el('div', { class: 'confirm' }, [
+        el('p', { text: 'Cancel this request?' }),
+        el('button', { type: 'button', class: 'btn danger', 'data-req': 'cancel-yes', 'data-id': r.id, text: 'Cancel request' }),
+        el('button', { type: 'button', class: 'btn', 'data-req': 'cancel-no', 'data-id': r.id, text: 'Keep it' })
+      ]));
+      return row;
+    }
+    const act = el('div', { class: 'req-act' });
+    const manage = can('req_manage'), mine = !!S.me && r.by === S.me.id;
+    if (manage) {
+      if (r.status === 'open') act.append(reqBtn('order', r.id, 'Mark ordered', 'issue'), reqBtn('received', r.id, 'Mark received'));
+      else if (r.status === 'ordered') act.append(reqBtn('received', r.id, 'Mark received', 'issue'), reqBtn('open', r.id, 'Not ordered'));
+      else act.append(reqBtn('open', r.id, 'Reopen'));
+    }
+    if (r.status === 'open' && (manage || (mine && can('req_make')))) {
+      act.append(reqBtn('edit', r.id, 'Edit', 'quiet'), reqBtn('cancel', r.id, 'Cancel request', 'quiet'));
+    }
+    row.append(act);
+    return row;
+  }
+  function renderRequests() {
+    const t = today(), end = addDays(t, 13);
+    const all = Array.from(S.requests.values());
+    // The two-week look-ahead: everything needed from today through 13 days out, plus anything overdue that has not come in.
+    const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || r.status !== 'received'));
+    const counts = { all: ranged.length, open: 0, ordered: 0, received: 0 };
+    for (const r of ranged) if (counts[r.status] != null) counts[r.status]++;
+    for (const k of Object.keys(counts)) $('#rn-' + k).textContent = fmt(counts[k]);
+    for (const b of document.querySelectorAll('#req-tiles .tile')) b.setAttribute('aria-pressed', String(b.dataset.k === S.reqStatus));
+    $('#req-range').value = S.reqRange;
+    $('#btn-request').hidden = !can('req_make');
+
+    const shown = S.reqStatus === 'all' ? ranged : ranged.filter(r => r.status === S.reqStatus);
+    const late = [], upcoming = [], earlier = [];
+    for (const r of shown) {
+      if (r.needed >= t) upcoming.push(r);
+      else if (r.status === 'received') earlier.push(r);
+      else late.push(r);
+    }
+    const byDay = (a, b) => (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at);
+    late.sort(byDay); upcoming.sort(byDay); earlier.sort((a, b) => byDay(b, a));
+    const kids = [];
+    if (late.length) kids.push(el('h3', { class: 'req-day late', text: 'Past due' }), ...late.map(r => reqEl(r, true)));
+    let day = '';
+    for (const r of upcoming) {
+      if (r.needed !== day) {
+        day = r.needed;
+        kids.push(el('h3', { class: 'req-day', text: day === t ? trf('Today, {0}', fmtLongDay(day)) : fmtLongDay(day) }));
+      }
+      kids.push(reqEl(r, false));
+    }
+    if (earlier.length) kids.push(el('h3', { class: 'req-day', text: 'Earlier' }), ...earlier.map(r => reqEl(r, true)));
+    if (!S.itemsSeen) kids.push(el('div', { class: 'empty' }, el('strong', { text: 'Loading requests' })));
+    else if (!kids.length) kids.push(el('div', { class: 'empty' }, el('strong', { text: all.length ? 'No requests match' : 'No requests yet' })));
+    $('#reqs').replaceChildren(...kids);
+    let txt = '';
+    if (S.itemsSeen && all.length) {
+      txt = shown.length === all.length
+        ? trf(all.length === 1 ? '{0} request.' : '{0} requests.', fmt(all.length))
+        : trf('Showing {0} of {1} requests.', fmt(shown.length), fmt(all.length));
+    }
+    $('#req-count').textContent = txt;
+  }
+  $('#req-tiles').addEventListener('click', ev => {
+    const b = ev.target.closest('.tile');
+    if (!b) return;
+    S.reqStatus = b.dataset.k;
+    schedule();
+  });
+  $('#req-range').addEventListener('change', ev => { S.reqRange = ev.target.value === 'all' ? 'all' : '14'; schedule(); });
+  $('#btn-request').addEventListener('click', () => openReq(null, null));
+
+  function updateReqStock() {
+    const it = can('inv') ? itemByName($('#rq-name').value) : null;
+    const box = $('#rq-stock');
+    box.hidden = !it;
+    if (it) box.textContent = trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim();
+    return it;
+  }
+  function openReq(id, item) {
+    const r = id == null ? null : S.requests.get(id);
+    if (id != null && !r) return;
+    if (!can('req_make')) return;
+    R.id = id;
+    $('#req-heading').textContent = tr(r ? 'Edit request' : 'Request material');
+    $('#req-save').textContent = tr(r ? 'Save' : 'Send request');
+    $('#rq-name').value = r ? (r.name || '') : item ? (item.name || '') : '';
+    $('#rq-qty').value = r ? String(num(r.qty)) : '';
+    $('#rq-unit').value = r ? (r.unit || '') : item ? (item.unit || '') : '';
+    $('#rq-needed').value = r ? (r.needed || '') : '';
+    $('#rq-needed').min = r ? '' : today();
+    $('#rq-note').value = r ? (r.note || '') : '';
+    fillDatalist($('#mat-list'), Array.from(S.items.values()).map(it => it.name || '').filter(Boolean).sort(collator.compare));
+    fillDatalist($('#unit-list'), Array.from(new Set(Array.from(S.items.values()).map(it => it.unit || '').filter(Boolean))).sort(collator.compare));
+    updateReqStock();
+    showErr($('#req-err'), '');
+    busy($('#req-form'), false);
+    openDialog($('#dlg-req'));
+    if (item || r) $('#rq-qty').focus(); else $('#rq-name').focus();
+  }
+  $('#rq-name').addEventListener('input', () => {
+    const it = updateReqStock();
+    if (it && it.unit) $('#rq-unit').value = it.unit;
+  });
+  $('#req-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#req-err');
+    const name = up($('#rq-name').value), qty = parseQty($('#rq-qty').value), needed = $('#rq-needed').value;
+    if (!name) { showErr(err, 'Name the material you need.'); $('#rq-name').focus(); return; }
+    if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rq-qty').focus(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(needed)) { showErr(err, 'Pick the date you need it by.'); $('#rq-needed').focus(); return; }
+    const it = itemByName(name);
+    showErr(err, '');
+    busy(form, true);
+    try {
+      await call('mm_request_save', {
+        p_id: R.id == null ? null : Number(R.id),
+        p_data: { itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) }
+      });
+      await syncNow();
+      closeDialog($('#dlg-req'));
+      toast(R.id == null ? 'Request sent.' : 'Request saved.');
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+
+  async function reqStatus(id, status, po, eta) {
+    await call('mm_request_status', { p_id: Number(id), p_status: status, p_po: po || '', p_eta: eta || null });
+    await syncNow();
+  }
+  function openOrder(id) {
+    const r = S.requests.get(id);
+    if (!r) return;
+    O.id = id;
+    $('#order-item').textContent = [r.name || '', fmt(r.qty) + (r.unit ? ' ' + tr(r.unit) : '')].join(' · ');
+    $('#or-po').value = r.po || '';
+    $('#or-eta').value = r.eta || '';
+    showErr($('#order-err'), '');
+    busy($('#order-form'), false);
+    openDialog($('#dlg-order'));
+    if (TOUCH.matches) $('#order-heading').focus(); else $('#or-po').focus();
+  }
+  $('#order-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, eta = $('#or-eta').value;
+    busy(form, true);
+    try {
+      await reqStatus(O.id, 'ordered', clean($('#or-po').value), /^\d{4}-\d{2}-\d{2}$/.test(eta) ? eta : null);
+      closeDialog($('#dlg-order'));
+      toast('Marked ordered.');
+    } catch (e) {
+      showErr($('#order-err'), explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  $('#reqs').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-req]');
+    if (!b || b.disabled) return;
+    const id = b.dataset.id, act = b.dataset.req;
+    if (!S.requests.has(id)) return;
+    if (act === 'edit') { openReq(id, null); return; }
+    if (act === 'order') { openOrder(id); return; }
+    if (act === 'cancel') { S.reqConfirm = id; schedule(); return; }
+    if (act === 'cancel-no') { S.reqConfirm = null; schedule(); return; }
+    b.disabled = true;
+    try {
+      if (act === 'cancel-yes') { await reqStatus(id, 'cancelled'); S.reqConfirm = null; toast('Request cancelled.'); }
+      else if (act === 'received') { await reqStatus(id, 'received'); toast('Marked received.'); }
+      else if (act === 'open') { await reqStatus(id, 'open'); toast('Back to not ordered.'); }
+    } catch (e) {
+      b.disabled = false;
+      toast(explain(e));
+    }
+  });
+
+  /* ---------- settings: account, language, users ---------- */
+
+  const ROLES = { admin: 'Admin', material: 'Material manager', gf: 'General foreman', foreman: 'Foreman', other: 'Other' };
+  const ALL_PERMS = ['inv', 'inv_edit', 'log', 'req', 'req_make', 'req_manage'];
+  // What a role starts with when an account is made. The admin can then tick or untick anything.
+  const ROLE_PERMS = { admin: ALL_PERMS, material: ALL_PERMS, gf: ['inv', 'req', 'req_make'], foreman: ['inv', 'req', 'req_make'], other: [] };
+  const U = { id: null };     // open user dialog (null id = new)
+
+  function renderSettings() {
+    $('#me-name').textContent = S.me ? S.me.name : '';
+    $('#me-role').textContent = S.me ? [tr(ROLES[S.me.role] || ''), S.me.username].filter(Boolean).join(' · ') : '';
+    for (const b of $('#lang-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+    const exp = { inventory: can('inv'), activity: can('log'), requests: can('req') || can('req_make') };
+    for (const k of Object.keys(exp)) $('#exp-' + k).hidden = !exp[k];
+    $('#card-export').hidden = !exp.inventory && !exp.activity && !exp.requests;
+    const admin = isAdmin();
+    $('#card-site').hidden = !admin;
+    $('#card-users').hidden = !admin;
+    if (!admin) {
+      S.users = []; S.usersSeen = false;
+      if ($('#users').firstChild) $('#users').replaceChildren();
+      return;
+    }
+    const label = S.site && typeof S.site.label === 'string' ? S.site.label : '';
+    const box = $('#site-input');
+    if (box.dataset.sig !== label) { box.value = label; box.dataset.sig = label; }
+    if (!S.usersSeen && !S.usersLoading) loadUsers();
+    renderUsers();
+  }
+  async function loadUsers() {
+    if (S.usersLoading) return;
+    S.usersLoading = true;
+    const mine = S.token;
+    try {
+      const out = await call('mm_users', {});
+      if (S.token !== mine) return;
+      S.users = Array.isArray(out.users) ? out.users : [];
+      S.usersErr = '';
+      S.usersSeen = true;
+    } catch (e) {
+      if (S.token !== mine) return;
+      S.usersErr = explain(e);
+      S.usersSeen = true;
+    } finally {
+      S.usersLoading = false;
+      schedule();
+    }
+  }
+  function renderUsers() {
+    const box = $('#users');
+    showErr($('#users-err'), S.usersErr);
+    if (!S.usersSeen) { box.replaceChildren(el('div', { class: 'empty' }, el('strong', { text: 'Loading users' }))); return; }
+    box.replaceChildren(...S.users.map(u => {
+      const tags = el('div', { class: 'u-tags' });
+      if (!u.active) tags.append(el('span', { class: 'pill s-off', text: 'Off' }));
+      if (u.locked) tags.append(el('span', { class: 'pill s-locked', text: 'Locked' }));
+      return el('div', { class: 'urow', role: 'listitem', 'data-off': u.active ? null : '1' }, [
+        el('div', { class: 'u-main' }, [el('strong', { text: u.name || '' }), el('span', { text: [u.username, tr(ROLES[u.role] || u.role)].join(' · ') })]),
+        tags,
+        el('button', { type: 'button', class: 'btn small', 'data-user': u.id, text: 'Edit' })
+      ]);
+    }));
+  }
+  function setPermChecks(perms, all) {
+    for (const c of $('#us-perms').querySelectorAll('input')) {
+      c.checked = all || perms.indexOf(c.value) >= 0;
+      c.disabled = !!all;       // an admin always has everything
+    }
+  }
+  function openUser(id) {
+    const u = id == null ? null : S.users.find(x => x.id === id);
+    if (id != null && !u) return;
+    U.id = id;
+    const role = u ? u.role : 'foreman';
+    $('#user-heading').textContent = tr(u ? 'Edit user' : 'Add user');
+    $('#us-name').value = u ? (u.name || '') : '';
+    $('#us-user').value = u ? (u.username || '') : '';
+    $('#us-pass').value = '';
+    $('#us-pass-label').textContent = tr(u ? 'New password' : 'Password');
+    $('#us-role').value = role;
+    setPermChecks(u ? (u.perms || []) : ROLE_PERMS.foreman, role === 'admin');
+    $('#us-active-wrap').hidden = !u;
+    $('#us-active').checked = u ? !!u.active : true;
+    showErr($('#user-err'), '');
+    busy($('#user-form'), false);
+    openDialog($('#dlg-user'));
+    if (TOUCH.matches && u) $('#user-heading').focus(); else $('#us-name').focus();
+  }
+  $('#us-role').addEventListener('change', ev => { setPermChecks(ROLE_PERMS[ev.target.value] || [], ev.target.value === 'admin'); });
+  $('#btn-user-add').addEventListener('click', () => openUser(null));
+  $('#users').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-user]');
+    if (b) openUser(b.dataset.user);
+  });
+  $('#user-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#user-err'), adding = U.id == null;
+    const name = clean($('#us-name').value), user = $('#us-user').value.trim().toLowerCase(), pass = $('#us-pass').value, role = $('#us-role').value;
+    const perms = Array.from($('#us-perms').querySelectorAll('input')).filter(c => c.checked).map(c => c.value);
+    if (!name) { showErr(err, 'Enter a name.'); $('#us-name').focus(); return; }
+    if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(user)) { showErr(err, 'Usernames are 3 to 30 letters or numbers, with no spaces.'); $('#us-user').focus(); return; }
+    if ((adding || pass !== '') && pass.length < 8) { showErr(err, 'Passwords need at least 8 characters.'); $('#us-pass').focus(); return; }
+    showErr(err, '');
+    busy(form, true);
+    try {
+      await call('mm_user_save', {
+        p_id: U.id, p_username: user, p_name: name, p_role: role, p_perms: role === 'admin' ? [] : perms,
+        p_active: adding ? true : $('#us-active').checked, p_password: pass
+      });
+      closeDialog($('#dlg-user'));
+      $('#us-pass').value = '';
+      toast(trf(adding ? 'Added {0}.' : 'Saved {0}.', name));
+      loadUsers();
+      syncNow();
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  $('#btn-pass').addEventListener('click', () => {
+    $('#pw-old').value = ''; $('#pw-new').value = '';
+    showErr($('#pass-err'), '');
+    busy($('#pass-form'), false);
+    openDialog($('#dlg-pass'));
+    $('#pw-old').focus();
+  });
+  $('#pass-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#pass-err');
+    const oldP = $('#pw-old').value, newP = $('#pw-new').value;
+    if (!oldP) { showErr(err, 'Enter your password.'); $('#pw-old').focus(); return; }
+    if (newP.length < 8) { showErr(err, 'Passwords need at least 8 characters.'); $('#pw-new').focus(); return; }
+    showErr(err, '');
+    busy(form, true);
+    try {
+      await call('mm_password', { p_old: oldP, p_new: newP });
+      $('#pw-old').value = ''; $('#pw-new').value = '';
+      closeDialog($('#dlg-pass'));
+      toast('Password changed.');
+    } catch (e) {
+      showErr(err, e.code === 'bad_login' ? 'That is not your current password.' : explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  $('#btn-signout').addEventListener('click', async () => {
+    const t = S.token;
+    signedOut('');
+    try { await rpc('mm_logout', { p_token: t }); } catch (e) { /* this device is signed out either way */ }
+  });
+  $('#site-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget;
+    busy(form, true);
+    try {
+      await call('mm_site', { p_label: clean($('#site-input').value) });
+      await syncNow();
+      toast('Saved.');
+    } catch (e) {
+      toast(explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+
+  /* ---------- events ---------- */
+
+  $('#q').addEventListener('input', ev => { S.q = ev.target.value; schedule(); });
+  $('#f-section').addEventListener('change', ev => { S.section = ev.target.value; schedule(); });
+  $('#f-sort').addEventListener('change', ev => {
+    const p = ev.target.value.split(':');
+    S.sort = p[0]; S.dir = Number(p[1]) || 1;
+    schedule();
+  });
+  $('#lhead').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-sort]');
+    if (!b) return;
+    if (S.sort === b.dataset.sort) S.dir = -S.dir;
+    else { S.sort = b.dataset.sort; S.dir = 1; }
+    schedule();
+  });
+  $('#tiles').addEventListener('click', ev => {
+    const t = ev.target.closest('.tile');
+    if (!t) return;
+    S.status = t.dataset.k;
+    schedule();
+  });
+  $('#type-chips').addEventListener('click', ev => {
+    const b = ev.target.closest('.chip-btn');
+    if (!b) return;
+    if (b.dataset.nocode) S.noCode = !S.noCode; else S.type = b.dataset.type;
+    schedule();
+  });
+  $('#count-line').addEventListener('click', ev => {
+    if (!ev.target.closest('#clear-filters')) return;
+    S.q = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false;
+    $('#q').value = '';
+    schedule();
+  });
+  $('#rows').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    if (b.dataset.act === 'edit') openItem(b.dataset.id);
+    else if (b.dataset.act === 'request') openReq(null, S.items.get(b.dataset.id));
+    else openTxn(b.dataset.id, b.dataset.act);
+  });
+  $('#btn-add').addEventListener('click', () => openItem(null));
+  $('#log-q').addEventListener('input', ev => { S.logQ = ev.target.value; schedule(); });
+  $('#log-kind').addEventListener('change', ev => { S.logKind = ev.target.value; schedule(); });
+  $('#log').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-undo]');
+    if (!b || b.disabled) return;
+    const entry = S.log.find(e => e.id === b.dataset.undo);
+    if (!entry) return;
+    b.disabled = true;
+    try {
+      await undoEntry(entry);
+      toast(trf('Undone. {0} is back to its earlier count.', entry.itemName || tr('The material')));
+    } catch (e) {
+      b.disabled = false;
+      toast(explain(e));
+    }
+  });
+  for (const a of document.querySelectorAll('.tab, .bnav-item')) {
+    a.addEventListener('click', ev => {
+      ev.preventDefault();
+      const next = a.getAttribute('href').slice(1);
+      if (next !== S.view) window.scrollTo(0, 0);
+      setView(next, true);
+    });
+  }
+  window.addEventListener('hashchange', () => {
+    const code = codeInHash();
+    if (code) { S.pendingCode = code; openPending(); return; }
+    setView(location.hash.slice(1), false);
+  });
+  CARDS.addEventListener('change', schedule);
+  function setLang(next) {
+    LANG = next === 'es' ? 'es' : 'en';
+    try { localStorage.setItem('mm-lang', LANG); } catch (e) { /* the choice lasts for this visit */ }
+    applyLang();
+    $('#gate-lang').textContent = LANG === 'es' ? 'English' : 'Español';
+    $('#gate-lang').lang = LANG === 'es' ? 'en' : 'es';
+    if (S.gate) showGate(GATE.mode, GATE.msg);
+    render();
+  }
+  $('#lang-btn').addEventListener('click', () => setLang(LANG === 'es' ? 'en' : 'es'));
+  $('#gate-lang').addEventListener('click', () => setLang(LANG === 'es' ? 'en' : 'es'));
+  $('#lang-seg').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-lang]');
+    if (b && b.dataset.lang !== LANG) setLang(b.dataset.lang);
+  });
+
+  if (VIEWS.indexOf(location.hash.slice(1)) >= 0) S.view = location.hash.slice(1);
+  S.pendingCode = codeInHash();
+  $('#gate-lang').textContent = LANG === 'es' ? 'English' : 'Español';
+  $('#gate-lang').lang = LANG === 'es' ? 'en' : 'es';
+  start();
+})();
