@@ -26,7 +26,7 @@
     log: [], logSeen: false,
     site: null, banner: '',
     q: '', type: '', section: '', status: 'all', noCode: false, sort: 'name', dir: 1,
-    logQ: '', logKind: '', view: 'inventory'
+    logQ: '', logKind: '', view: 'inventory', viewSet: false
   };
   const T = { id: null, kind: 'issue' };   // open issue / receive dialog
   const E = { id: null, moveFrom: null, clashId: null, label: null, codeOnly: false, made: false };   // open add / edit dialog (null id = add)
@@ -383,7 +383,7 @@
     'Receive deliveries': 'Recibir entregas', 'By day': 'Por día', 'By vendor': 'Por proveedor', 'By PO': 'Por OC', 'No vendor': 'Sin proveedor',
     'No PO': 'Sin OC', '{0} delivery': '{0} entrega', '{0} deliveries': '{0} entregas', 'Section QR': 'QR de sección', 'Notes': 'Notas', 'Put material here': 'Poner material aquí', 'Put in section {0}': 'Poner en la sección {0}',
     'Put {0} in section {1}': 'Poner {0} en la sección {1}', '{0} is in section {1}.': '{0} está en la sección {1}.', 'The material': 'El material',
-    'Section QR code': 'Código QR de sección', 'QR label': 'Etiqueta QR', 'See the look-ahead': 'Ver el programa', 'Change the look-ahead': 'Cambiar el programa'
+    'Section QR code': 'Código QR de sección', 'QR label': 'Etiqueta QR', 'See the look-ahead': 'Ver el programa', 'Change the look-ahead': 'Cambiar el programa', 'My lists': 'Mis listas'
   };
   for (const k of Object.keys(ES_LISTS)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_LISTS[k];
 
@@ -1529,12 +1529,16 @@
     const as = viewAs();
     $('#as-bar').hidden = !as;
     $('#as-text').textContent = as ? trf('Viewing as {0}', tr(ROLES[as] || as)) : '';
-    if (S.me && !canView(S.view)) {
-      S.view = firstView();
-      try { history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
+    if (S.me && (!S.viewSet || !canView(S.view))) {
+      // Nobody has picked a page yet, or this one is no longer theirs: open on this person's own work.
+      S.view = homeView(); S.viewSet = true;
+      try { if (!S.pendingCode) history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
     }
-    // Requests are reached from the Inventory tab. Someone who has no Inventory tab gets Requests as a tab of its own.
-    const reqInside = !!S.me && canView('inventory') && canView('requests');
+    // Requests have a tab of their own while the bar has room for it. Someone with every page reaches them from Inventory.
+    const reqInside = !!S.me && canView('inventory') && canView('requests') && VIEWS.filter(canView).length > 4;
+    const reqLabel = tr(!S.me || can('req') ? 'Requests' : 'My lists');     // someone who sees only their own lists
+    for (const n of [$('#tab-requests'), $('#bn-requests span'), $('#btn-requests')]) if (n.firstChild.nodeValue !== reqLabel) n.firstChild.nodeValue = reqLabel;
+    if (S.me) orderTabs(reqInside);
     for (const v of VIEWS) {
       const allowed = !!S.me && canView(v);
       if (!allowed) wipeView(v);
@@ -1584,7 +1588,27 @@
     if (v === 'activity') return can('log') || can('recv');
     return v === 'settings';
   }
-  function firstView() { return VIEWS.find(canView) || 'settings'; }
+  // Where this person's work is, so the app opens there: the yard for whoever keeps it, the look-ahead for whoever
+  // plans it, their own material lists for whoever sends them. Anyone else opens on the first page they have.
+  function homeView() {
+    if (can('inv') && (can('inv_edit') || can('recv'))) return 'inventory';
+    if (can('plan_edit')) return 'plan';
+    if (canView('requests')) return 'requests';
+    return VIEWS.find(canView) || 'settings';
+  }
+  // The tabs run in the order of that work: the page they open on, then the rest, Settings last. On a phone the Scan
+  // button stays in the middle of the bar.
+  function orderTabs(reqInside) {
+    const home = homeView();
+    const order = [home].concat(['requests', 'inventory', 'plan', 'activity'].filter(v => v !== home), home === 'settings' ? [] : ['settings']);
+    const shown = order.filter(v => canView(v) && !(v === 'requests' && reqInside));
+    const top = $('nav.tabs'), bar = $('nav.bnav'), sig = shown.join();
+    if (bar.dataset.sig === sig) return;
+    bar.dataset.sig = sig;
+    const rest = VIEWS.filter(v => shown.indexOf(v) < 0), half = Math.ceil(shown.length / 2);
+    top.append(...shown.concat(rest).map(v => $('#tab-' + v)));
+    bar.append(...shown.slice(0, half).map(v => $('#bn-' + v)), bar.querySelector('.bnav-scan'), ...shown.slice(half).concat(rest).map(v => $('#bn-' + v)));
+  }
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
     inventory: '#rows, #f-type, #f-section, #found-card, #found-actions, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
@@ -1597,7 +1621,8 @@
     for (const box of document.querySelectorAll(VIEW_BOXES[v])) if (box.firstChild) { box.replaceChildren(); delete box.dataset.sig; }
   }
   function setView(v, push) {
-    S.view = VIEWS.indexOf(v) >= 0 && (!S.me || canView(v)) ? v : firstView();
+    S.view = VIEWS.indexOf(v) >= 0 && (!S.me || canView(v)) ? v : homeView();
+    S.viewSet = true;
     if (push) { try { if (location.hash !== '#' + S.view) location.hash = S.view; } catch (e) { /* hash is a convenience */ } }
     schedule();
   }
@@ -3157,7 +3182,7 @@
     hideGate();
     $('#gate-user').value = '';
     $('#gate-name').value = '';
-    if (!canView(S.view)) S.view = firstView();
+    S.view = homeView(); S.viewSet = true;     // whoever signs in opens on their own work, not where the last person was
     // Keep the address in step with the tab on screen, or the link to the tab named in the address would do nothing.
     try { if (!S.pendingCode && location.hash !== '#' + S.view) history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
     schedule();
@@ -3173,7 +3198,7 @@
   }
   function signedOut(msg) {
     S.token = ''; keep(TOKEN_KEY, ''); keep(ME_KEY, '');
-    S.me = null; S.db = null; S.canWrite = false;
+    S.me = null; S.db = null; S.canWrite = false; S.viewSet = false;
     S.names = {};
     // What the server sent is wiped from the phone. Changes still waiting to be sent stay, and go out when this person signs in again.
     clearTimeout(OUT.timer);
@@ -3738,7 +3763,9 @@
     const main = el('div', { class: 'req-main' }, el('strong', { text: r.name || '' }));
     const line = [];
     if (o.dated) line.push(trf('Needed {0}', fmtDay(r.needed)));
-    if (o.by) { line.push(trf('Requested by {0}', r.byName || '')); line.push(fmtDay(isoOf(r.at))); }
+    // Someone who sees only their own lists is not told on every line that it is theirs.
+    if (o.by && can('req')) { line.push(trf('Requested by {0}', r.byName || '')); line.push(fmtDay(isoOf(r.at))); }
+    else if (o.by) line.push(trf('Sent {0}', fmtDay(isoOf(r.at))));
     if (line.length) main.append(el('span', { text: line.join(' · ') }));
     if (r.note) main.append(el('span', { text: r.note }));
     const ord = [];
@@ -5143,7 +5170,8 @@
 
   const ROLES = { admin: 'Admin', material: 'Material manager', gf: 'General foreman', foreman: 'Foreman', other: 'Other' };
   const ALL_PERMS = ['inv', 'inv_edit', 'log', 'req', 'req_make', 'req_manage', 'plan', 'plan_edit', 'recv'];
-  // What a role starts with when an account is made. The admin can then tick or untick anything.
+  // What a role starts with when an account is made. The admin can then tick or untick anything. The database holds
+  // the same sets for View as (mm.role_perms in database-setup.sql): change both together.
   // A foreman sends material lists and sees his own. A general foreman also plans the look-ahead.
   // The material manager keeps the yard: issues, receives deliveries with their paperwork, edits materials, and sends
   // lists for what the yard itself needs. Other people's requests are not his to see or to order.
@@ -5151,15 +5179,20 @@
   const U = { id: null };     // open user dialog (null id = new)
   const VIEW_ROLES = ['admin', 'material', 'gf', 'foreman', 'other'];
   // Admin: use this phone as another role, with the permissions that role starts with. The server changes what this
-  // session is, so everything seen and everything refused is what that role really gets. Needs service.
+  // session is, and holds what the role starts with (mm.role_perms), so everything seen and everything refused is what
+  // that role really gets. The page then opens where that person would. Needs service.
   async function setViewAs(role) {
     const pick = $('#view-as'), back = $('#as-exit');
     if (pick.disabled) return;
     pick.disabled = true; back.disabled = true;
     try {
-      await call('mm_view_as', { p_role: role === 'admin' ? '' : role, p_perms: role === 'admin' ? [] : ROLE_PERMS[role] || [] });
+      await call('mm_view_as', { p_role: role === 'admin' ? '' : role, p_perms: [] });
       S.reqDelete = null; S.reqConfirm = null;
       await syncNow();        // the answer carries the new role, and the page starts over with what it may see
+      if (viewAs() === (role === 'admin' ? '' : role)) {
+        setView(role === 'admin' ? 'settings' : homeView(), true);     // back to admin returns to this picker
+        window.scrollTo(0, 0);
+      }
     } catch (e) {
       toast(explain(e));
     } finally {
@@ -5644,7 +5677,7 @@
   }
   keepShell();
 
-  if (VIEWS.indexOf(location.hash.slice(1)) >= 0) S.view = location.hash.slice(1);
+  if (VIEWS.indexOf(location.hash.slice(1)) >= 0) { S.view = location.hash.slice(1); S.viewSet = true; }
   S.pendingCode = codeInHash();
   $('#gate-lang').textContent = LANG === 'es' ? 'English' : 'Español';
   $('#gate-lang').lang = LANG === 'es' ? 'en' : 'es';
