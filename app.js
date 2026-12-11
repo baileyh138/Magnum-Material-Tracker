@@ -18,8 +18,8 @@
   const S = {
     db: null, user: null, downloads: null, uid: null,
     token: '', me: null, rev: 0, misses: 0, gate: false,
-    requests: new Map(), plan: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
-    reqStatus: 'all', reqRange: '14', reqWeek: '', reqConfirm: null,
+    requests: new Map(), plan: new Map(), lines: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
+    reqStatus: 'all', reqRange: '14', reqWeek: '', reqConfirm: null, planOpen: new Set(),
     canWrite: false, canWriteKnown: true,
     items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false, pendingCode: '',
     log: [], logSeen: false,
@@ -288,7 +288,16 @@
     'Material': 'Material', 'Equipment': 'Equipo', 'New request': 'Nueva solicitud',
     'Name the equipment you need.': 'Escribe el equipo que necesitas.',
     'Inventory as Excel': 'Inventario en Excel', 'Look-ahead as Excel': 'Programa de dos semanas en Excel',
-    'Job': 'Obra', 'Job number': 'Número de obra'
+    'Job': 'Obra', 'Job number': 'Número de obra',
+    'Look-ahead': 'Programa', 'Loading the look-ahead': 'Cargando el programa',
+    'Short {0}': 'Faltan {0}', '{0} short': '{0} faltantes',
+    'Duplicate': 'Duplicado', 'Send anyway': 'Enviar de todos modos', 'Already ordered: {0}.': 'Ya está pedido: {0}.',
+    'Already ordered: {0}, asked for by {1}.': 'Ya está pedido: {0}, solicitado por {1}.',
+    'Already requested: {0}, by {1}. Not ordered yet.': 'Ya está solicitado: {0}, por {1}. Aún sin pedir.',
+    'Yard material': 'Material del patio', 'Pick a yard material from the list.': 'Elige un material del patio de la lista.',
+    'New line': 'Línea nueva', 'Edit line': 'Editar línea', 'Save and add another': 'Guardar y agregar otra',
+    'Line added.': 'Línea agregada.', 'Line saved.': 'Línea guardada.', 'Line deleted.': 'Línea eliminada.',
+    'Add': 'Agregar', 'Delete': 'Eliminar', 'Quantity': 'Cantidad', 'Unit or packaging': 'Unidad o empaque'
   };
   for (const k of Object.keys(ES_MORE)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_MORE[k];
 
@@ -335,7 +344,7 @@
   // (a phone's camera then opened the Claude app instead of this page, so that was dropped). That form is still read:
   // by the Scan button, and from the address when the page is opened with a code after the #.
   const LINK_CODE = /^[A-Za-z0-9][A-Za-z0-9-]{2,63}$/;
-  const NOT_CODES = ['inventory', 'activity', 'requests', 'settings', 'sidebar', 'customize', 'upgrade', 'downloads'];
+  const NOT_CODES = ['inventory', 'activity', 'requests', 'plan', 'settings', 'sidebar', 'customize', 'upgrade', 'downloads'];
   function linkable(code) { return LINK_CODE.test(code) && NOT_CODES.indexOf(code.toLowerCase()) < 0 && !/^comment-/i.test(code); }
   function codeInHash() {
     let h = '';
@@ -545,7 +554,7 @@
 
   function resetData() {
     S.rev = 0;
-    S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
+    S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.lines = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
     S.itemsSeen = false; S.itemsLoaded = false; S.itemsFresh = false; S.logSeen = false;
   }
 
@@ -556,7 +565,7 @@
     keep(ME_KEY, JSON.stringify(d.me));
     if (!d.full && before && before !== permSig(d.me)) { resetData(); return true; }   // permissions changed: start over with what is allowed now
     if (d.full) {
-      S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map();
+      S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.lines = new Map();
       S.people = Array.isArray(d.people) ? d.people : [];
       S.catalog = Array.isArray(d.catalog) ? d.catalog.filter(c => c && typeof c.name === 'string' && c.name) : [];
     }
@@ -571,6 +580,10 @@
     }
     for (const r of d.requests || []) { if (r.status === 'cancelled') S.requests.delete(r.id); else S.requests.set(r.id, r); }
     for (const p of d.plan || []) if (p && /^\d{4}-\d{2}-\d{2}$/.test(p.week || '')) S.plan.set(p.week, p);
+    for (const l of d.planLines || []) {
+      if (!l || !l.id) continue;
+      if (l.deleted || !/^\d{4}-\d{2}-\d{2}$/.test(l.week || '')) S.lines.delete(l.id); else S.lines.set(l.id, l);
+    }
     S.site = d.site || null;
     S.rev = num(d.rev);
     S.canWrite = can('inv_edit');
@@ -951,22 +964,31 @@
       S.view = firstView();
       try { history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
     }
+    // Requests are reached from the Inventory tab. Someone who has no Inventory tab gets Requests as a tab of its own.
+    const reqInside = !!S.me && canView('inventory') && canView('requests');
     for (const v of VIEWS) {
       const allowed = !!S.me && canView(v);
       if (!allowed) wipeView(v);
       $('#view-' + v).hidden = S.view !== v || !allowed;
+      const here = S.view === v || (v === 'inventory' && S.view === 'requests' && reqInside);
       for (const a of [$('#tab-' + v), $('#bn-' + v)]) {
-        a.hidden = !allowed;
-        if (S.view === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        a.hidden = !allowed || (v === 'requests' && reqInside);
+        if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       }
     }
-    if (S.me && canView('requests')) fillReqLists();
+    const openReqs = reqInside ? Array.from(S.requests.values()).filter(r => r.status === 'open').length : 0;
+    $('#btn-requests').hidden = !reqInside;
+    $('#req-open-n').textContent = openReqs ? fmt(openReqs) : '';
+    $('#req-open-n').hidden = !openReqs;
+    $('#req-back').hidden = !reqInside;
+    if (S.me && (canView('requests') || canView('plan'))) fillReqLists();
     for (const b of document.querySelectorAll('[data-scan]')) b.hidden = !can('inv');
     if (!isAdmin() && (S.users.length || $('#users').firstChild)) { S.users = []; S.usersSeen = false; $('#users').replaceChildren(); }
     if (S.me) {
       if (S.view === 'inventory') renderInventory();
       else if (S.view === 'activity') renderActivity();
       else if (S.view === 'requests') renderRequests();
+      else if (S.view === 'plan') renderPlan();
       else renderSettings();
     }
     if ($('#dlg-txn').open) updateTxnPreview();
@@ -974,10 +996,10 @@
   }
 
   // What each page needs. The server enforces the same thing: a page a person may not see gets no data.
-  const VIEWS = ['inventory', 'requests', 'activity', 'settings'];
+  const VIEWS = ['inventory', 'requests', 'plan', 'activity', 'settings'];
   function canView(v) {
     if (v === 'inventory') return can('inv');
-    if (v === 'requests') return can('req') || can('req_make');
+    if (v === 'requests' || v === 'plan') return can('req') || can('req_make');
     if (v === 'activity') return can('log');
     return v === 'settings';
   }
@@ -985,7 +1007,8 @@
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
     inventory: '#rows, #type-chips, #found-card, #found-actions, #cat-list, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
-    requests: '#reqs, #req-count, #req-tiles .n, #mat-list, #req-unit-list, #week-range',
+    requests: '#reqs, #req-count, #req-tiles .n, #mat-list, #req-unit-list',
+    plan: '#plan-weeks, #week-range, #yard-list',
     activity: '#log, #log-count'
   };
   function wipeView(v) {
@@ -2018,7 +2041,7 @@
       whole: B.style({ border: 'lrtb', fmt: 3, h: 'right', v: 'center' }),
       two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' })
     };
-    const weekList = [w1, addDays(w1, 7)], end = addDays(w1, 13), job = jobCode();
+    const weekList = [w1, addDays(w1, 7)], job = jobCode();
     const all = Array.from(S.requests.values()).sort(byNeeded);
     const by = [];
     for (const w of weekList) { const p = S.plan.get(w); if (p && p.byName && by.indexOf(p.byName) < 0) by.push(p.byName); }
@@ -2034,7 +2057,6 @@
     weekList.forEach((week, k) => {
       if (k) { sh.breaks.push(r); sh.row(r, 9); r++; }
       const top = r, p = S.plan.get(week), work = p && p.work ? p.work : '';
-      const inWeek = all.filter(q => q.needed >= week && q.needed <= addDays(week, 6));
       sh.row(r, 19.2); sh.set(r, 0, 'WEEK ' + (k + 1), st.band); sh.pad(r, 1, 6, st.band); sh.merge(r, 0, r, 6); r++;
       sh.row(r, 17.55); sh.set(r, 0, null, st.day); DAY_NAMES.forEach((d, i) => sh.set(r, i + 1, d, st.day)); r++;
       sh.row(r, 25.8); sh.set(r, 0, null, st.day);
@@ -2043,8 +2065,8 @@
       sh.set(r, 1, work, st.work); sh.pad(r, 2, 6, st.work); sh.merge(r, 1, r, 6); r++;
       sh.row(r, 24); sh.set(r, 0, 'Manpower needed', st.side);
       crewOf(week).forEach((c, i) => sh.set(r, i + 1, /^\d{1,4}$/.test(c) ? Number(c) : c, st.crew)); r++;
-      for (const g of [['Materials needed', false], ['Equipment needed', true]]) {
-        const lines = inWeek.filter(q => (q.kind === 'equipment') === g[1]).map(q => (q.name || '') + ' – ' + fmt(q.qty) + (q.unit ? ' ' + q.unit : ''));
+      for (const g of [['Materials needed', 'material'], ['Equipment needed', 'equipment']]) {
+        const lines = linesOf(week, g[1]).map(l => (l.name || '') + (l.qty == null ? '' : ' – ' + lineText(l)));
         if (!lines.length) lines.push('');
         lines.forEach((text, i) => {
           sh.row(r + i, 19.95); sh.set(r + i, 0, i ? null : g[0], st.side);
@@ -2182,7 +2204,7 @@
     }
   }
   function exportLookahead(ev) {
-    if (!canView('requests')) return;
+    if (!canView('plan')) return;
     exportBook(ev.currentTarget, fileName('Field Calendar and Requests'), logo => lookaheadBook(weekStart(), logo));
   }
   $('#exp-requests').addEventListener('click', exportLookahead);
@@ -2236,6 +2258,8 @@
     $('#gate-user').value = '';
     $('#gate-name').value = '';
     if (!canView(S.view)) S.view = firstView();
+    // Keep the address in step with the tab on screen, or the link to the tab named in the address would do nothing.
+    try { if (!S.pendingCode && location.hash !== '#' + S.view) history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
     schedule();
     syncNow();
     poll();
@@ -2248,15 +2272,15 @@
     stopLive();
     for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #users, #type-chips, #found-card, #found-actions, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #plan-weeks, #users, #type-chips, #found-card, #found-actions, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
-    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #week-range')) n.textContent = '';
+    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
     delete $('#site-input').dataset.sig;
     delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
-    S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.usersErr = '';
+    S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.planOpen.clear(); S.usersErr = '';
     $('#q').value = ''; $('#log-q').value = '';
     $('#btn-add').hidden = true; $('#btn-request').hidden = true;
     for (const o of Array.from($('#f-section').options).slice(1)) o.remove();
@@ -2322,7 +2346,28 @@
     ordered: { label: 'Ordered', cls: 's-ordered' },
     received: { label: 'Received', cls: 's-received' }
   };
-  const R = { id: null, kind: 'material' };     // open request dialog (null id = new)
+  // The open request dialog (null id = new). "again" is set once the person has been told the same thing is already
+  // asked for or on order, so the next press of Send goes ahead.
+  const R = { id: null, kind: 'material', again: false };
+  // Two requests are for the same thing when they are tied to the same yard material or carry the same name.
+  function sameThing(a, b) {
+    if ((a.kind === 'equipment') !== (b.kind === 'equipment')) return false;
+    return (!!a.itemId && a.itemId === b.itemId) || (!!up(a.name) && up(a.name) === up(b.name));
+  }
+  // A request that is waiting while the same thing is already on order, or was asked for earlier and still waits.
+  function isRepeat(r) {
+    if (r.status !== 'open') return false;
+    for (const x of S.requests.values()) {
+      if (x.id === r.id || !sameThing(x, r)) continue;
+      if (x.status === 'ordered') return true;
+      if (x.status === 'open' && (num(x.at) < num(r.at) || (num(x.at) === num(r.at) && num(x.id) < num(r.id)))) return true;
+    }
+    return false;
+  }
+  function reqAgain(on) {
+    R.again = !!on;
+    $('#req-save').textContent = tr(R.id != null ? 'Save' : R.again ? 'Send anyway' : 'Send request');
+  }
   const O = { id: null };     // open "mark ordered" dialog
   function addDays(iso, n) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -2358,7 +2403,7 @@
   // What a request can name: what is in the yard, for those who may see it, and the takeoff names.
   const REQ_LISTS = { key: '' };
   function fillReqLists() {
-    const key = S.rev + '|' + S.items.size + '|' + S.catalog.length;
+    const key = S.rev + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
     if (REQ_LISTS.key === key && $('#mat-list').firstChild) return;
     REQ_LISTS.key = key;
     const seen = new Set(), names = [], units = new Set();
@@ -2369,6 +2414,8 @@
     }
     fillDatalist($('#mat-list'), names.sort(collator.compare));
     fillDatalist($('#req-unit-list'), Array.from(units).sort(collator.compare));
+    // What a look-ahead line can be tied to: the yard's own materials, for those who may see them.
+    fillDatalist($('#yard-list'), can('inv') ? Array.from(new Set(Array.from(S.items.values()).map(x => x.name).filter(Boolean))).sort(collator.compare) : []);
   }
   function reqBtn(act, id, text, cls) {
     return el('button', { type: 'button', class: 'btn small' + (cls ? ' ' + cls : ''), 'data-req': act, 'data-id': id, text: text });
@@ -2392,7 +2439,8 @@
     if (it && r.status !== 'received') main.append(el('span', { text: trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim() }));
     row.append(main, el('div', { class: 'req-side' }, [
       el('div', { class: 'req-qty num' }, [fmt(r.qty), el('span', { class: 'unit', text: r.unit || '' })]),
-      el('span', { class: 'pill ' + st.cls, text: st.label })
+      el('span', { class: 'pill ' + st.cls, text: st.label }),
+      isRepeat(r) ? el('span', { class: 'pill out', text: 'Duplicate' }) : null
     ]));
     if (S.reqConfirm === r.id) {
       row.append(el('div', { class: 'confirm' }, [
@@ -2434,53 +2482,26 @@
     return DAY_NAMES.map((n, i) => (typeof c[i] === 'string' ? c[i] : ''));
   }
   function byNeeded(a, b) { return (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at); }
-  // One week of the look-ahead, laid out like the field calendar: work planned, manpower, materials, equipment.
-  function weekEls(week, n, rows) {
-    const p = S.plan.get(week), crew = crewOf(week);
-    const kids = [el('div', { class: 'week-head' }, [
-      el('h3', { text: trf('Week {0}', n) }),
-      el('span', { text: fmtDay(week) + ' – ' + fmtDay(addDays(week, 5)) }),
-      canPlan() ? el('button', { type: 'button', class: 'btn small', 'data-plan': week, text: 'Edit' }) : null
-    ])];
-    kids.push(el('div', { class: 'week-plan' }, [
-      el('h4', { text: 'Work planned / location' }),
-      el('p', { class: 'wp-work' }, document.createTextNode(p && p.work ? p.work : '')),
-      el('h4', { text: 'Manpower needed' }),
-      el('div', { class: 'wp-days' }, crew.map((c, i) => el('div', { class: 'wp-day' }, [
-        el('span', {}, document.createTextNode(shortDay(addDays(week, i)))),
-        el('strong', {}, document.createTextNode(c))
-      ])))
-    ]));
-    for (const g of [['material', 'Materials needed'], ['equipment', 'Equipment needed']]) {
-      const list = rows.filter(r => (r.kind === 'equipment') === (g[0] === 'equipment'));
-      kids.push(el('h4', { class: 'week-sub', text: g[1] }), ...list.map(r => reqEl(r, true)));
-    }
-    return kids;
-  }
   function renderRequests() {
-    const t = today(), weeks = S.reqRange !== 'all';
-    const w1 = weekStart(), w2 = addDays(w1, 7), end = addDays(w1, 13), from = w1 < t ? w1 : t;
+    const t = today(), end = addDays(t, 13);
     const all = Array.from(S.requests.values());
-    // The two-week look-ahead: the two weeks on screen, what is needed before they start, and anything overdue that has not come in.
-    const ranged = weeks ? all.filter(r => r.needed <= end && (r.needed >= from || r.status !== 'received')) : all;
+    // Next 2 weeks: everything needed from today through 13 days out, plus anything overdue that has not come in.
+    const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || r.status !== 'received'));
     const counts = { all: ranged.length, open: 0, ordered: 0, received: 0 };
     for (const r of ranged) if (counts[r.status] != null) counts[r.status]++;
     for (const k of Object.keys(counts)) $('#rn-' + k).textContent = fmt(counts[k]);
     for (const b of document.querySelectorAll('#req-tiles .tile')) b.setAttribute('aria-pressed', String(b.dataset.k === S.reqStatus));
     $('#req-range').value = S.reqRange;
     $('#btn-request').hidden = !can('req_make');
-    $('#weekbar').hidden = !weeks;
-    $('#week-range').textContent = fmtDay(w1) + ' – ' + fmtDay(addDays(w2, 5));
 
     const shown = S.reqStatus === 'all' ? ranged : ranged.filter(r => r.status === S.reqStatus);
-    const late = [], upcoming = [], earlier = [], wk = [[], []];
+    const late = [], upcoming = [], earlier = [];
     for (const r of shown) {
-      if (r.needed < t && r.status !== 'received') late.push(r);
-      else if (weeks && r.needed >= w1) wk[r.needed < w2 ? 0 : 1].push(r);
-      else if (r.needed >= t) upcoming.push(r);
-      else earlier.push(r);
+      if (r.needed >= t) upcoming.push(r);
+      else if (r.status === 'received') earlier.push(r);
+      else late.push(r);
     }
-    late.sort(byNeeded); upcoming.sort(byNeeded); earlier.sort((a, b) => byNeeded(b, a)); wk[0].sort(byNeeded); wk[1].sort(byNeeded);
+    late.sort(byNeeded); upcoming.sort(byNeeded); earlier.sort((a, b) => byNeeded(b, a));
     const kids = [];
     if (late.length) kids.push(el('h3', { class: 'req-day late', text: 'Past due' }), ...late.map(r => reqEl(r, true)));
     let day = '';
@@ -2493,7 +2514,6 @@
     }
     if (earlier.length) kids.push(el('h3', { class: 'req-day', text: 'Earlier' }), ...earlier.map(r => reqEl(r, true)));
     if (!S.itemsSeen) kids.push(el('div', { class: 'empty' }, el('strong', { text: 'Loading requests' })));
-    else if (weeks) kids.push(...weekEls(w1, 1, wk[0]), ...weekEls(w2, 2, wk[1]));
     else if (!kids.length) kids.push(el('div', { class: 'empty' }, el('strong', { text: all.length ? 'No requests match' : 'No requests yet' })));
     $('#reqs').replaceChildren(...kids);
     let txt = '';
@@ -2512,10 +2532,226 @@
   });
   $('#req-range').addEventListener('change', ev => { S.reqRange = ev.target.value === 'all' ? 'all' : '14'; schedule(); });
   $('#btn-request').addEventListener('click', () => openReq(null, null));
+  $('#btn-requests').addEventListener('click', () => setView('requests', true));
+
+  /* ---------- the two-week look-ahead ---------- */
+
+  // What a week needs, in the order it was written down. A line is only the plan until someone requests it.
+  function linesOf(week, kind) {
+    return Array.from(S.lines.values())
+      .filter(l => l.week === week && (l.kind === 'equipment') === (kind === 'equipment'))
+      .sort((a, b) => num(a.pos) - num(b.pos) || num(a.id) - num(b.id));
+  }
+  function lineText(l) { return l.qty == null ? '' : fmt(l.qty) + (l.unit ? ' ' + l.unit : ''); }
+  // The yard material a line is tied to. Only for people who may see the yard: nobody else is sent the tie.
+  function lineItem(l) { return l.kind === 'equipment' || !l.itemId || !can('inv') ? null : S.items.get(l.itemId) || null; }
+  // Two amounts can be compared when they are counted the same way: each, or by the foot.
+  const UNIT_KIND = { '': 'each', EA: 'each', EACH: 'each', UNIT: 'each', UNITS: 'each', PC: 'each', PCS: 'each', FT: 'foot', LF: 'foot', FEET: 'foot', FOOT: 'foot' };
+  function unitKind(u) { const k = up(u).split(' ')[0]; return UNIT_KIND[k] || k; }
+  // How far the yard falls short of a line: 0 when it covers it, null when the two cannot be compared.
+  function shortBy(l, it) {
+    if (!it) return null;
+    if (avail(it) <= 0) return l.qty == null ? 0 : num(l.qty);
+    if (l.qty == null || unitKind(l.unit) !== unitKind(it.unit)) return null;
+    return Math.max(round4(num(l.qty) - avail(it)), 0);
+  }
+  function isShort(l) { const it = lineItem(l); return !!it && (avail(it) <= 0 || shortBy(l, it) > 0); }
+  // A line: its name and what the week needs. Tied to a yard material, it also says what the yard has.
+  // Someone who plans presses the line to change it.
+  function lineEl(l) {
+    const main = el('span', { class: 'pline-main' }, el('strong', {}, document.createTextNode(l.name || '')));
+    const it = lineItem(l);
+    let short = false;
+    if (it) {
+      const have = avail(it), gap = shortBy(l, it);
+      short = have <= 0 || gap > 0;
+      main.append(el('span', { class: 'pline-sub' }, [
+        el('span', { class: 'pline-yard num' }, document.createTextNode(trf('In the yard: {0} {1}', fmt(have), tr(it.unit || '')).trim())),
+        have <= 0 ? el('span', { class: 'pill out', text: 'Out of stock' })
+          : gap > 0 ? el('span', { class: 'pill out' }, document.createTextNode(trf('Short {0}', fmt(gap) + (l.unit ? ' ' + l.unit : '')))) : null
+      ]));
+    }
+    const kids = [main, el('span', { class: 'pline-qty num' }, document.createTextNode(lineText(l)))];
+    const cls = 'pline' + (short ? ' short' : '');
+    return el('div', { role: 'listitem' }, canPlan()
+      ? el('button', { type: 'button', class: cls, 'data-line': l.id }, kids)
+      : el('div', { class: cls }, kids));
+  }
+  // One week on one card, laid out like the field calendar: work planned, manpower, then the materials and the
+  // equipment, each folded under its count until someone opens it.
+  function weekEl(week, n) {
+    const p = S.plan.get(week), crew = crewOf(week);
+    const card = el('section', { class: 'wk' }, [
+      el('div', { class: 'wk-head' }, [
+        el('h3', { text: trf('Week {0}', n) }),
+        el('span', { text: fmtDay(week) + ' – ' + fmtDay(addDays(week, 5)) }),
+        canPlan() ? el('button', { type: 'button', class: 'btn small', 'data-plan': week, text: 'Edit' }) : null
+      ]),
+      el('div', { class: 'wk-part' }, [
+        el('h4', { text: 'Work planned / location' }),
+        el('p', { class: 'wp-work' }, document.createTextNode(p && p.work ? p.work : ''))
+      ]),
+      el('div', { class: 'wk-part' }, [
+        el('h4', { text: 'Manpower needed' }),
+        el('div', { class: 'wp-days' }, crew.map((c, i) => el('div', { class: 'wp-day' }, [
+          el('span', {}, document.createTextNode(shortDay(addDays(week, i)))),
+          el('strong', {}, document.createTextNode(c))
+        ])))
+      ])
+    ]);
+    for (const g of [['material', 'Materials needed'], ['equipment', 'Equipment needed']]) {
+      const list = linesOf(week, g[0]), key = week + '|' + g[0];
+      const open = list.length > 0 && S.planOpen.has(key), short = list.filter(isShort).length;
+      card.append(el('div', { class: 'wk-fold' }, [
+        el('button', { type: 'button', class: 'wk-toggle', 'data-fold': key, 'aria-expanded': String(open), disabled: !list.length }, [
+          el('span', { class: 'chev', 'aria-hidden': 'true' }),
+          el('span', { class: 't', text: g[1] }),
+          el('span', { class: 'n num' }, document.createTextNode(fmt(list.length)))
+        ]),
+        short ? el('span', { class: 'pill out' }, document.createTextNode(trf('{0} short', fmt(short)))) : null,
+        canPlan() ? el('button', { type: 'button', class: 'btn small', 'data-line-add': g[0], 'data-week': week, text: 'Add' }) : null
+      ]));
+      if (open) card.append(el('div', { class: 'plines', role: 'list' }, list.map(lineEl)));
+    }
+    return card;
+  }
+  function renderPlan() {
+    const w1 = weekStart(), w2 = addDays(w1, 7);
+    $('#week-range').textContent = fmtDay(w1) + ' – ' + fmtDay(addDays(w2, 5));
+    const kids = S.itemsSeen
+      ? [weekEl(w1, 1), weekEl(w2, 2)]
+      : [el('div', { class: 'empty' }, el('strong', { text: 'Loading the look-ahead' }))];
+    $('#plan-weeks').replaceChildren(...kids);
+  }
   $('#week-prev').addEventListener('click', () => { S.reqWeek = addDays(weekStart(), -7); schedule(); });
   $('#week-next').addEventListener('click', () => { S.reqWeek = addDays(weekStart(), 7); schedule(); });
 
-  /* ---------- the week's plan ---------- */
+  $('#plan-weeks').addEventListener('click', ev => {
+    const hit = sel => ev.target.closest(sel);
+    let b = hit('[data-plan]');
+    if (b) { openPlan(b.dataset.plan); return; }
+    b = hit('[data-line-add]');
+    if (b) { openLine(null, b.dataset.week, b.dataset.lineAdd); return; }
+    b = hit('[data-fold]');
+    if (b) {
+      if (S.planOpen.has(b.dataset.fold)) S.planOpen.delete(b.dataset.fold); else S.planOpen.add(b.dataset.fold);
+      schedule();
+      return;
+    }
+    b = hit('[data-line]');
+    if (b && S.lines.has(b.dataset.line)) openLine(b.dataset.line);
+  });
+
+  /* ---------- a line on the look-ahead ---------- */
+
+  // L.auto is the yard material the dialog filled in by itself from the name, so a later name can replace it.
+  const L = { id: null, week: '', kind: 'material', auto: '' };     // open line dialog
+  function setLineKind(kind) {
+    L.kind = kind === 'equipment' ? 'equipment' : 'material';
+    for (const b of $('#ln-kind').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === L.kind));
+    $('#ln-name-label').textContent = tr(L.kind === 'equipment' ? 'Equipment' : 'Material');
+    if (L.kind === 'equipment') $('#ln-name').removeAttribute('list'); else $('#ln-name').setAttribute('list', 'mat-list');
+    $('#ln-item-f').hidden = L.kind === 'equipment' || !can('inv');
+  }
+  $('#ln-kind').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-kind]');
+    if (b) setLineKind(b.dataset.kind);
+  });
+  function openLine(id, week, kind) {
+    if (!canPlan()) return;
+    const l = id == null ? null : S.lines.get(id);
+    if (id != null && !l) return;
+    const w = l ? l.week : week;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(w || '')) return;
+    L.id = l ? l.id : null;
+    L.week = w;
+    $('#line-heading').textContent = tr(l ? 'Edit line' : 'New line');
+    $('#line-week').textContent = fmtDay(w) + ' – ' + fmtDay(addDays(w, 5));
+    $('#ln-name').value = l ? (l.name || '') : '';
+    $('#ln-qty').value = l && l.qty != null ? String(num(l.qty)) : '';
+    $('#ln-unit').value = l ? (l.unit || '') : '';
+    const tied = l ? lineItem(l) : null;
+    $('#ln-item').value = tied ? tied.name : '';
+    L.auto = '';
+    $('#line-delete').hidden = !l;
+    $('#line-more').hidden = !!l;
+    fillReqLists();
+    setLineKind(l ? l.kind : kind);
+    showErr($('#line-err'), '');
+    busy($('#line-form'), false);
+    openDialog($('#dlg-line'));
+    if (l && TOUCH.matches) $('#line-heading').focus(); else $('#ln-name').focus();
+  }
+  $('#ln-name').addEventListener('input', () => {
+    if (L.kind === 'equipment') return;
+    const name = $('#ln-name').value;
+    const it = can('inv') ? itemByName(name) : null;
+    const from = it || catalogByName(name);
+    if (from && from.unit) $('#ln-unit').value = from.unit;
+    // A name that is in the yard ties the line to that material, unless someone already picked another one.
+    const box = $('#ln-item');
+    if (can('inv') && (!box.value.trim() || up(box.value) === L.auto)) {
+      box.value = it ? it.name : '';
+      L.auto = it ? up(it.name) : '';
+    }
+  });
+  $('#ln-item').addEventListener('input', () => {
+    const it = itemByName($('#ln-item').value);
+    if (it && it.unit && !$('#ln-unit').value.trim()) $('#ln-unit').value = it.unit;
+  });
+  $('#line-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#line-err'), more = !!ev.submitter && ev.submitter.id === 'line-more';
+    const name = up($('#ln-name').value), raw = $('#ln-qty').value.trim(), qty = raw === '' ? null : parseQty(raw);
+    if (!name) { showErr(err, L.kind === 'equipment' ? 'Name the equipment you need.' : 'Name the material you need.'); $('#ln-name').focus(); return; }
+    if (qty !== null && !(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#ln-qty').focus(); return; }
+    const data = { week: L.week, kind: L.kind, name: name, qty: qty, unit: up($('#ln-unit').value) };
+    // Only someone who sees the yard says which yard material a line is tied to. For anyone else the server keeps the tie.
+    if (can('inv')) {
+      const pick = L.kind === 'equipment' ? '' : $('#ln-item').value.trim();
+      const it = pick ? itemByName(pick) : null;
+      if (pick && !it) { showErr(err, 'Pick a yard material from the list.'); $('#ln-item').focus(); return; }
+      data.itemId = it ? it.id : '';
+    }
+    showErr(err, '');
+    busy(form, true);
+    let again = false;
+    try {
+      await call('mm_plan_line_save', { p_id: L.id == null ? null : Number(L.id), p_data: data });
+      S.planOpen.add(L.week + '|' + L.kind);     // show the list the line went into
+      await syncNow();
+      toast(L.id == null ? 'Line added.' : 'Line saved.');
+      if (more && L.id == null) {
+        again = true;
+        $('#ln-name').value = ''; $('#ln-qty').value = ''; $('#ln-unit').value = ''; $('#ln-item').value = ''; L.auto = '';
+      } else {
+        closeDialog($('#dlg-line'));
+      }
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+    if (again) $('#ln-name').focus();
+  });
+  $('#line-delete').addEventListener('click', async () => {
+    if (L.id == null) return;
+    const form = $('#line-form');
+    showErr($('#line-err'), '');
+    busy(form, true);
+    try {
+      await call('mm_plan_line_delete', { p_id: Number(L.id) });
+      await syncNow();
+      closeDialog($('#dlg-line'));
+      toast('Line deleted.');
+    } catch (e) {
+      showErr($('#line-err'), explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+
+  /* ---------- the week's work and manpower ---------- */
 
   const P = { week: '' };     // open week dialog
   function openPlan(week) {
@@ -2567,6 +2803,7 @@
     $('#rq-name-label').textContent = tr(R.kind === 'equipment' ? 'Equipment' : 'Material');
     if (R.kind === 'equipment') $('#rq-name').removeAttribute('list'); else $('#rq-name').setAttribute('list', 'mat-list');
     updateReqStock();
+    if (R.again) { reqAgain(false); showErr($('#req-err'), ''); }
   }
   $('#rq-kind').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-kind]');
@@ -2578,7 +2815,7 @@
     if (!can('req_make')) return;
     R.id = id;
     $('#req-heading').textContent = tr(r ? 'Edit request' : 'New request');
-    $('#req-save').textContent = tr(r ? 'Save' : 'Send request');
+    reqAgain(false);
     $('#rq-name').value = r ? (r.name || '') : item ? (item.name || '') : '';
     $('#rq-qty').value = r ? String(num(r.qty)) : '';
     $('#rq-unit').value = r ? (r.unit || '') : item ? (item.unit || '') : '';
@@ -2593,6 +2830,7 @@
     if (item || r) $('#rq-qty').focus(); else $('#rq-name').focus();
   }
   $('#rq-name').addEventListener('input', () => {
+    if (R.again) { reqAgain(false); showErr($('#req-err'), ''); }
     if (R.kind === 'equipment') return;
     const from = updateReqStock() || catalogByName($('#rq-name').value);
     if (from && from.unit) $('#rq-unit').value = from.unit;
@@ -2610,13 +2848,23 @@
     try {
       await call('mm_request_save', {
         p_id: R.id == null ? null : Number(R.id),
-        p_data: { kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) }
+        p_data: {
+          kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value),
+          check: R.id == null && !R.again     // a new request is first checked against what is already asked for or on order
+        }
       });
       await syncNow();
       closeDialog($('#dlg-req'));
       toast(R.id == null ? 'Request sent.' : 'Request saved.');
     } catch (e) {
-      showErr(err, explain(e));
+      if (e && e.code === 'duplicate') {
+        const d = e.info || {};
+        reqAgain(true);
+        showErr(err, trf(d.status === 'ordered' ? 'Already ordered: {0}, asked for by {1}.' : 'Already requested: {0}, by {1}. Not ordered yet.',
+          fmt(d.qty) + (d.unit ? ' ' + d.unit : ''), d.byName || ''));
+      } else {
+        showErr(err, explain(e));
+      }
     } finally {
       busy(form, false);
     }
@@ -2633,7 +2881,9 @@
     $('#order-item').textContent = [r.name || '', fmt(r.qty) + (r.unit ? ' ' + tr(r.unit) : '')].join(' · ');
     $('#or-po').value = r.po || '';
     $('#or-eta').value = r.eta || '';
-    showErr($('#order-err'), '');
+    // Before this is ordered: is the same thing already on order?
+    const on = Array.from(S.requests.values()).filter(x => x.id !== r.id && x.status === 'ordered' && sameThing(x, r));
+    showErr($('#order-err'), on.length ? trf('Already ordered: {0}.', on.map(x => fmt(x.qty) + (x.unit ? ' ' + x.unit : '') + (x.po ? ' (' + trf('PO {0}', x.po) + ')' : '')).join(', ')) : '');
     busy($('#order-form'), false);
     openDialog($('#dlg-order'));
     if (TOUCH.matches) $('#order-heading').focus(); else $('#or-po').focus();
@@ -2653,8 +2903,6 @@
     }
   });
   $('#reqs').addEventListener('click', async ev => {
-    const pb = ev.target.closest('[data-plan]');
-    if (pb) { openPlan(pb.dataset.plan); return; }
     const b = ev.target.closest('[data-req]');
     if (!b || b.disabled) return;
     const id = b.dataset.id, act = b.dataset.req;

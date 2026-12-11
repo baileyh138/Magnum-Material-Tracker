@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261210.234318">
+<meta name="mm-version" content="20261211.121920">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261210.234318"></script>
+<script defer src="config.js?v=20261211.121920"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -195,6 +195,7 @@ claude-header.top :focus-visible { outline-color: var(--bar-ink); }
   white-space: nowrap;
 }
 .btn:hover { border-color: var(--muted); }
+a.btn { color: var(--ink); text-decoration: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.issue { color: var(--accent); border-color: var(--accent); }
@@ -528,19 +529,41 @@ body.gated > claude-header, body.gated > main, body.gated > .bnav { display: non
 .weekbar strong { font: 600 17px/1.2 var(--font-display); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .weekbar .spacer { flex: 1; }
 .btn.step { min-width: 38px; padding: 0; font-size: 22px; line-height: 1; }
-.week-head { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; margin-top: 10px; padding: 8px 8px 8px 14px; border-radius: var(--radius); background: var(--bar); color: var(--bar-ink); }
-.week-head h3 { margin: 0; font: 700 18px/1.2 var(--font-display); letter-spacing: .08em; text-transform: uppercase; }
-.week-head span { flex: 1; font-size: 14px; color: var(--bar-muted); white-space: nowrap; }
-.week-head .btn { border-color: var(--bar-line); background: var(--bar-soft); color: var(--bar-ink); }
-.week-plan { display: grid; gap: 6px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.week-plan h4, .week-sub { margin: 0; font: 600 14px/1.2 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.week-plan h4:not(:first-child) { margin-top: 6px; }
-.week-sub { margin-top: 6px; }
-.wp-work { margin: 0; min-height: 1.4em; overflow-wrap: anywhere; }
-.wp-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.wp-day { display: grid; gap: 2px; min-width: 0; padding: 6px 4px; text-align: center; border-radius: 6px; background: var(--surface-2); }
+.weeks { display: grid; gap: 16px; }
+.wk { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.wk-head { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; background: var(--bar); color: var(--bar-ink); }
+.wk-head h3 { margin: 0; font: 700 19px/1.2 var(--font-display); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.wk-head span { flex: 1; font-size: 14px; color: var(--bar-muted); white-space: nowrap; }
+.wk-head .btn { border-color: var(--bar-line); background: var(--bar-soft); color: var(--bar-ink); }
+.wk-part { display: grid; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.wk h4, .wk-toggle .t { margin: 0; font: 600 13px/1.2 var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.wp-work { margin: 0; min-height: 1.45em; font-size: 16px; line-height: 1.45; overflow-wrap: anywhere; }
+.wp-days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.wp-day { display: grid; gap: 4px; min-width: 0; padding: 10px 4px; text-align: center; border-radius: 8px; background: var(--surface-2); }
 .wp-day span { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.wp-day strong { min-height: 1.3em; font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wp-day strong { min-height: 1.3em; font-size: 17px; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wk-fold { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-top: 1px solid var(--line); }
+.wk-toggle { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0 10px; background: none; border: 0; border-radius: 8px; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.wk-toggle:hover:not(:disabled) { background: var(--surface-2); }
+.wk-toggle:disabled { cursor: default; }
+.wk-toggle .t { color: var(--ink); }
+.wk-toggle .n { font-size: 16px; font-weight: 700; color: var(--muted); }
+.wk-toggle .chev { flex: none; width: 8px; height: 8px; margin: 0 2px 0 4px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+.wk-toggle[aria-expanded="true"] .chev { transform: rotate(45deg); }
+.wk-toggle:disabled .chev { visibility: hidden; }
+.plines { display: grid; border-top: 1px solid var(--line); }
+.plines > div + div { border-top: 1px solid var(--line); }
+.pline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; width: 100%; min-height: 46px; padding: 8px 16px 8px 32px; background: none; border: 0; color: var(--ink); font: inherit; text-align: left; }
+button.pline { cursor: pointer; }
+button.pline:hover { background: var(--surface-2); }
+.pline-main { display: grid; gap: 3px; min-width: 0; }
+.pline strong { font-weight: 600; line-height: 1.25; word-spacing: .14em; overflow-wrap: anywhere; }
+.pline-qty { font-weight: 700; white-space: nowrap; }
+.pline-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pline-yard { font-size: 13px; color: var(--muted); }
+.pline.short { box-shadow: inset 3px 0 0 var(--bad); }
+.badge { display: inline-block; min-width: 20px; margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }
+.badge[hidden] { display: none; }
 .fields textarea { width: 100%; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); resize: vertical; }
 .fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fields .end { align-self: end; justify-items: start; }
@@ -548,6 +571,8 @@ fieldset.crew { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; bo
 fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 @media (max-width: 560px) {
   .wp-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wk-part { padding: 12px 14px; }
+  .pline { gap: 4px 12px; padding: 10px 14px 10px 20px; }
 }
 .pill.s-open { background: var(--warn-soft); color: var(--warn); }
 .pill.s-ordered { background: var(--accent-soft); color: var(--accent); }
@@ -880,7 +905,8 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   </div>
   <nav class="tabs" aria-label="Views">
     <a class="tab" id="tab-inventory" href="#inventory" aria-current="page">Inventory</a>
-    <a class="tab" id="tab-requests" href="#requests">Requests</a>
+    <a class="tab" id="tab-requests" href="#requests" hidden>Requests</a>
+    <a class="tab" id="tab-plan" href="#plan">Look-ahead</a>
     <a class="tab" id="tab-activity" href="#activity">Activity</a>
     <a class="tab" id="tab-settings" href="#settings">Settings</a>
   </nav>
@@ -910,6 +936,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
           <label class="sr" for="q">Search materials</label>
           <input id="q" type="search" placeholder="Search material, type or section" autocomplete="off" enterkeyhint="search">
         </div>
+        <button type="button" class="btn" id="btn-requests" hidden>Requests<span class="badge" id="req-open-n" hidden></span></button>
         <button type="button" class="btn primary" id="btn-add" hidden><span class="lf">Add material</span><span class="ls">Add</span></button>
       </div>
       <div class="toolbar filters">
@@ -977,24 +1004,29 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
       <button type="button" class="tile" data-k="received" aria-pressed="false"><span class="n" id="rn-received">0</span><span class="l">Received</span></button>
     </div>
     <div class="toolbar stick">
+      <a class="btn step" id="req-back" href="#inventory" aria-label="Inventory" hidden>&#8249;</a>
       <div class="sel grow">
         <label class="sr" for="req-range">Dates</label>
         <select id="req-range">
-          <option value="14">Two-week look-ahead</option>
+          <option value="14">Next 2 weeks</option>
           <option value="all">All dates</option>
         </select>
       </div>
       <button type="button" class="btn primary" id="btn-request" hidden><span class="lf">Request material</span><span class="ls">Request</span></button>
     </div>
-    <div class="weekbar" id="weekbar">
+    <p class="count" id="req-count"></p>
+    <div class="reqs" id="reqs" role="list"></div>
+  </section>
+
+  <section class="view" id="view-plan" aria-labelledby="tab-plan" hidden>
+    <div class="toolbar stick weekbar" id="weekbar">
       <button type="button" class="btn step" id="week-prev" aria-label="Previous week">&#8249;</button>
       <strong id="week-range"></strong>
       <button type="button" class="btn step" id="week-next" aria-label="Next week">&#8250;</button>
       <span class="spacer"></span>
       <button type="button" class="btn" id="btn-export">Export</button>
     </div>
-    <p class="count" id="req-count"></p>
-    <div class="reqs" id="reqs" role="list"></div>
+    <div class="weeks" id="plan-weeks"></div>
   </section>
 
   <section class="view" id="view-settings" aria-labelledby="tab-settings" hidden>
@@ -1242,6 +1274,47 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   </form>
 </dialog>
 
+<dialog id="dlg-line" aria-labelledby="line-heading">
+  <form id="line-form" novalidate>
+    <div>
+      <h2 id="line-heading" tabindex="-1">New line</h2>
+      <p class="d-item" id="line-week"></p>
+    </div>
+    <div class="fields">
+      <div class="f wide">
+        <div class="seg" id="ln-kind" role="group" aria-label="Type">
+          <button type="button" data-kind="material" aria-pressed="true">Material</button>
+          <button type="button" data-kind="equipment" aria-pressed="false">Equipment</button>
+        </div>
+      </div>
+      <div class="f wide">
+        <label for="ln-name" id="ln-name-label">Material</label>
+        <input id="ln-name" class="up" type="text" list="mat-list" maxlength="140" autocomplete="off" required>
+      </div>
+      <div class="f">
+        <label for="ln-qty">Quantity</label>
+        <input id="ln-qty" class="num" type="number" inputmode="decimal" min="0" step="any">
+      </div>
+      <div class="f">
+        <label for="ln-unit">Unit or packaging</label>
+        <input id="ln-unit" class="up" type="text" list="req-unit-list" maxlength="20" autocomplete="off">
+      </div>
+      <div class="f wide" id="ln-item-f">
+        <label for="ln-item">Yard material</label>
+        <input id="ln-item" class="up" type="text" list="yard-list" maxlength="140" autocomplete="off">
+      </div>
+    </div>
+    <p class="err" id="line-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <button type="button" class="btn danger" id="line-delete" hidden>Delete</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn" id="line-more">Save and add another</button>
+      <button type="submit" class="btn primary" id="line-save">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-order" aria-labelledby="order-heading">
   <form id="order-form" novalidate>
     <div>
@@ -1396,9 +1469,13 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>
     <span>Inventory</span>
   </a>
-  <a class="bnav-item" id="bn-requests" href="#requests">
+  <a class="bnav-item" id="bn-requests" href="#requests" hidden>
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg>
     <span>Requests</span>
+  </a>
+  <a class="bnav-item" id="bn-plan" href="#plan">
+    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h4M14 14h3M14 17h3"/></svg>
+    <span>Look-ahead</span>
   </a>
   <button type="button" class="bnav-scan" data-scan>
     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 9h2v2H9zM13 9h2v2h-2zM9 13h2v2H9zM13 13h2v2h-2z"/></svg>
@@ -1415,6 +1492,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 </nav>
 
 <datalist id="mat-list"></datalist>
+<datalist id="yard-list"></datalist>
 <datalist id="cat-list"></datalist>
 <datalist id="req-unit-list"></datalist>
 <datalist id="who-list"></datalist>
@@ -1424,6 +1502,6 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="app.js?v=20261210.234318"></script>
+<script defer src="app.js?v=20261211.121920"></script>
 </body>
 </html>
