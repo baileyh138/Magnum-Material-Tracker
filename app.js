@@ -227,6 +227,7 @@
     'The shared inventory is not available in this view. Open the published page to see and change the counts.': 'El inventario compartido no está disponible en esta vista. Abre la página publicada para ver y cambiar las cantidades.',
     'The shared inventory is not available in this view. Sign in to see and change the counts.': 'El inventario compartido no está disponible en esta vista. Inicia sesión para ver y cambiar las cantidades.',
     'Could not reach the inventory. Reload the page to try again.': 'No se pudo conectar con el inventario. Vuelve a cargar la página para intentar de nuevo.',
+    'EA': 'UNIDADES',
     'UNITS': 'UNIDADES',
     'BOXES': 'CAJAS',
     'FT': 'PIES'
@@ -289,7 +290,8 @@
     'Materials needed': 'Materiales necesarios', 'Equipment needed': 'Equipo necesario',
     'Material': 'Material', 'Equipment': 'Equipo', 'New request': 'Nueva solicitud',
     'Name the equipment you need.': 'Escribe el equipo que necesitas.',
-    'Inventory as Excel': 'Inventario en Excel', 'Look-ahead as Excel': 'Programa de dos semanas en Excel',
+    'Inventory as Excel': 'Inventario en Excel', 'Look-ahead as Excel': 'Programa de dos semanas en Excel', 'Requests as Excel': 'Solicitudes en Excel',
+    'Nothing is waiting to be ordered for those two weeks.': 'No hay nada pendiente de pedir para esas dos semanas.',
     'Job': 'Obra', 'Job number': 'Número de obra',
     'Look-ahead': 'Programa', 'Loading the look-ahead': 'Cargando el programa',
     'Short {0}': 'Faltan {0}', '{0} short': '{0} faltantes',
@@ -1392,6 +1394,40 @@
     dl.dataset.sig = sig;
   }
 
+  // Material is counted each (EA) or by the foot (FT). Conduit, wire and cable are by the foot. Everything else,
+  // their fittings included, is each.
+  const UNIT_PICKS = ['EA', 'FT'];
+  const UNIT_SAME = { UNIT: 'EA', UNITS: 'EA', EACH: 'EA', PC: 'EA', PCS: 'EA', LF: 'FT', FEET: 'FT', FOOT: 'FT' };
+  const FT_NAME = /(^|[^A-Z])(CONDUIT|INNERDUCT|WIRE|CABLE|CORD|THHN|THWN|XHHW|BARE COPPER|EMT|IMC|GRC|RMC|FLEX|SEALTITE|LIQUIDTIGHT|DUCT)($|[^A-Z])/;
+  const EA_NAME = new RegExp('(^|[^A-Z])(' + ['ADAPTER', 'ANCHOR', 'BAG', 'BELL', 'BEND', 'BENDER', 'BLADE', 'BODY', 'BODIES', 'BOX', 'BOXES', 'BRACKET', 'BRUSH', 'BUSHING',
+    'CADDY', 'CAP', 'CART', 'CEMENT', 'CLAMP', 'CLEAT', 'CLIP', 'COIL', 'CONNECTOR', 'COUPLING', 'COVER', 'CUTTER', 'DISPENSER', 'ELBOW', 'ELL', 'EXTENSION',
+    'FERRULE', 'FITTING', 'GFCI', 'GLAND', 'GLUE', 'GRIP', 'HANGER', 'HUB', 'JACK', 'KIT', 'LABEL', 'LEVEL', 'LOCKNUT', 'LUBE', 'LUBRICANT', 'LUG', 'MANDREL', 'MARKER', 'MOLD', 'NIPPLE', 'NUT',
+    'PATHWAY', 'PISTON', 'PLATE', 'PLUG', 'PRIMER', 'PULLER', 'RACK', 'REAMER', 'REDUCER', 'REEL', 'ROLLER', 'ROPE', 'SEAL', 'SEALANT', 'SHEAVE', 'SLEEVE', 'SOCK', 'SPACER',
+    'SPLICE', 'SPLITTER', 'STAND', 'STAPLE', 'STRAP', 'STRIPPER', 'SUPPORT', 'SWEEP', 'TAG', 'TAPE', 'TERMINATION', 'TESTER', 'TIE', 'TOOL', 'TUGGER', 'TYING', 'WASHER',
+    'WEDGE', 'WHEEL', 'WRAP'].join('|') + ')S?($|[^A-Z])');
+  function unitName(u) { const k = up(u); return UNIT_SAME[k] || k; }
+  function unitFor(name) {
+    const n = up(name).replace(/AIRCRAFT CABLE|POWER CORD|CABLE TRAY|WIRE BASKET|WIRE MESH|WIREWAY|WIRE DUCT|BELL(ED)? ENDS?|(W\/|WITH) ?COUPLINGS?/g, ' ');
+    return FT_NAME.test(n) && !EA_NAME.test(n) ? 'FT' : 'EA';
+  }
+  // A unit box offers EA and FT. A line that already carries another unit keeps it while it is being changed.
+  function setUnit(sel, unit) {
+    const u = unitName(unit) || 'EA';
+    fillSelect(sel, (UNIT_PICKS.indexOf(u) < 0 ? UNIT_PICKS.concat([u]) : UNIT_PICKS).map(x => [x, x]), u);
+  }
+  function unitReset(sel, unit, name, kind) {
+    delete sel.dataset.hand;
+    setUnit(sel, unit || (kind === 'equipment' ? 'EA' : unitFor(name)));
+  }
+  // The unit follows the name. A yard or takeoff material brings its own. Once someone picks a unit, typing leaves it alone.
+  function unitAuto(sel, name, from, kind) {
+    if (from && from.unit) { delete sel.dataset.hand; setUnit(sel, from.unit); }
+    else if (!sel.dataset.hand) setUnit(sel, kind === 'equipment' ? 'EA' : unitFor(name));
+  }
+  for (const id of ['#it-unit', '#rq-unit', '#ln-unit', '#ls-unit', '#rv-unit']) {
+    $(id).addEventListener('change', ev => { ev.currentTarget.dataset.hand = '1'; });
+  }
+
   // The types a material is sorted into, in the order the yard thinks of them. They are offered when a material is
   // added or edited, and any other type can still be typed. CON-SUPPLIES is the yard's own name for general supplies.
   const TYPES = ['WIRE & CABLE', 'CONDUIT & FITTINGS', 'PVC', 'CABLE TRAY', 'STRUT & SUPPORTS', 'BOXES & COVERS', 'DEVICES', 'LIGHTING',
@@ -1402,13 +1438,12 @@
     const found = seekItems(all, S.q);      // null when nothing is typed
 
     // the type and section filters hold what the data holds
-    const types = new Map(), sections = new Set(), units = new Set();
+    const types = new Map(), sections = new Set();
     let noSection = 0;
     for (const it of all) {
       const t = it.type || '';
       types.set(t, (types.get(t) || 0) + 1);
       if (it.section) sections.add(it.section); else noSection++;
-      if (it.unit) units.add(it.unit);
     }
     const typeAt = t => { const i = TYPES.indexOf(t); return i < 0 ? TYPES.length : i; };
     const typeNames = Array.from(types.keys()).filter(Boolean).sort((a, b) => (typeAt(a) - typeAt(b)) || collator.compare(a, b));
@@ -1427,7 +1462,6 @@
     $('#btn-place').hidden = !(S.canWrite && S.section && S.section !== '__none');
     $('#btn-count').hidden = !(S.canWrite && S.section);
     fillDatalist($('#type-list'), TYPES.concat(typeNames.filter(t => TYPES.indexOf(t) < 0)));
-    fillDatalist($('#unit-list'), Array.from(units).sort(collator.compare));
     fillDatalist($('#section-list'), sectionNames);
 
     // counts per status over everything but the status filter
@@ -1610,7 +1644,6 @@
     $('#req-open-n').textContent = openReqs ? fmt(openReqs) : '';
     $('#req-open-n').hidden = !openReqs;
     $('#req-back').hidden = !reqInside;
-    if (S.me && (canView('requests') || canView('plan') || can('recv'))) fillReqLists();
     $('#btn-recv').hidden = !can('recv');
     $('#btn-area').hidden = !S.canWrite;
     renderOut();
@@ -1667,8 +1700,8 @@
   }
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
-    inventory: '#rows, #f-type, #f-section, #found-card, #found-actions, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
-    requests: '#reqs, #req-count, #req-tiles .n, #req-unit-list',
+    inventory: '#rows, #f-type, #f-section, #found-card, #found-actions, #type-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
+    requests: '#reqs, #req-count, #req-tiles .n',
     plan: '#plan-weeks, #week-range',
     activity: '#log, #log-count, #delivs, #deliv-count'
   };
@@ -1852,7 +1885,7 @@
     $('#item-heading').textContent = tr(adding ? 'Add material' : 'Edit material');
     $('#it-name').value = adding ? '' : (it.name || '');
     $('#it-type').value = adding ? (S.type && S.type !== '__none' ? S.type : '') : (it.type || '');
-    $('#it-unit').value = adding ? 'UNITS' : (it.unit || '');
+    unitReset($('#it-unit'), adding ? '' : it.unit, adding ? '' : it.name);
     $('#it-section').value = adding ? (S.section && S.section !== '__none' ? S.section : '') : (it.section || '');
     $('#it-min').value = adding || !(num(it.min) > 0) ? '' : String(num(it.min));
     $('#it-received-label').textContent = tr(adding ? 'Quantity on hand now' : 'Quantity received');
@@ -2535,12 +2568,12 @@
   }
   function labelSoon() { clearTimeout(labelTimer); labelTimer = setTimeout(renderLabel, 200); }
   $('#it-code').addEventListener('input', () => { E.moveFrom = null; $('#code-confirm').hidden = true; labelSoon(); });
-  // A new material picked from the takeoff names brings its type and unit with it.
+  // A new material picked from the takeoff names brings its type and unit with it. Any other new name gets its unit from what it is.
   $('#it-name').addEventListener('input', () => {
-    const c = E.id == null ? catalogByName($('#it-name').value) : null;
-    if (!c) return;
-    if (c.type) $('#it-type').value = c.type;
-    if (c.unit) $('#it-unit').value = c.unit;
+    if (E.id != null) return;
+    const c = catalogByName($('#it-name').value);
+    if (c && c.type) $('#it-type').value = c.type;
+    unitAuto($('#it-unit'), $('#it-name').value, c);
   });
   for (const id of ['#it-name', '#it-type', '#it-section']) $(id).addEventListener('input', labelSoon);
   $('#it-code-scan').addEventListener('click', () => openScan('field'));
@@ -2872,7 +2905,7 @@
   function wholeOr2(n, whole, two) { return Number.isInteger(num(n)) ? whole : two; }
   function colPx(w) { return Math.floor(w * 7 + 5); }     // a column's width on screen, at the workbook's plain font
 
-  // The two-week field look-ahead, laid out as the field prepares it: one block a week, then the requests behind it.
+  // The two-week field look-ahead, laid out as the field prepares it: one block a week.
   function lookaheadBook(w1, logo) {
     const NAVY = '174478', PALE = 'E8F1FA', MID = 'D4E4F3', INK = '18283B';
     const B = XL.book({ name: 'Calibri', sz: 11 }, { name: 'Arial', sz: 11 });
@@ -2886,16 +2919,9 @@
       side: B.style({ font: { b: 1 }, fill: PALE, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
       work: B.style({ font: { color: INK }, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
       crew: B.style({ font: { b: 1, color: INK }, border: 'lrtb', fmt: '0\\ "people"', h: 'center', v: 'center', wrap: 1 }),
-      line: B.style({ border: 'lrtb', fmt: 49, h: 'left', v: 'center', indent: 1 }),
-      head: B.style({ font: { b: 1, color: NAVY }, fill: MID, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
-      text: B.style({ border: 'lrtb', h: 'left', v: 'center' }),
-      mid: B.style({ border: 'lrtb', h: 'center', v: 'center' }),
-      when: B.style({ border: 'lrtb', fmt: 'mm/dd/yyyy', h: 'center', v: 'center' }),
-      whole: B.style({ border: 'lrtb', fmt: 3, h: 'right', v: 'center' }),
-      two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' })
+      line: B.style({ border: 'lrtb', fmt: 49, h: 'left', v: 'center', indent: 1 })
     };
     const weekList = [w1, addDays(w1, 7)], job = jobCode();
-    const all = reqsSeen().sort(byNeeded);
     const by = [];
     for (const w of weekList) { const p = S.plan.get(w); if (p && p.byName && by.indexOf(p.byName) < 0) by.push(p.byName); }
     if (!by.length && S.me && S.me.name) by.push(S.me.name);
@@ -2938,32 +2964,6 @@
     sh.area = [0, 0, r - 1, 6];
     if (logo) sh.image = { bytes: logo, name: 'Magnum Electric', r: 0, c: 6, w: 110, h: 40, dx: colPx(25) - 122, dy: 8 };
 
-    const rq = B.sheet('Requests');
-    const heads = ['NEEDED BY', 'ITEM', 'QUANTITY', 'UNIT', 'TYPE', 'STATUS', 'PO', 'EXPECTED ON SITE', 'REQUESTED BY', 'REQUESTED ON', 'NOTE'];
-    rq.cols = [13, 46, 12, 11, 13, 14, 16, 14, 22, 14, 46];
-    rq.row(0, 30);
-    heads.forEach((h, c) => rq.set(0, c, h, st.head));
-    all.forEach((q, i) => {
-      const n = i + 1;
-      rq.row(n, 18);
-      rq.set(n, 0, XL.serial(q.needed), st.when);
-      rq.set(n, 1, q.name || '', st.text);
-      rq.set(n, 2, num(q.qty), wholeOr2(q.qty, st.whole, st.two));
-      rq.set(n, 3, q.unit || '', st.mid);
-      rq.set(n, 4, q.kind === 'equipment' ? 'Equipment' : 'Material', st.mid);
-      rq.set(n, 5, (RSTAT[q.status] || RSTAT.open).label, st.mid);
-      rq.set(n, 6, q.po || '', st.mid);
-      rq.set(n, 7, q.eta ? XL.serial(q.eta) : null, st.when);
-      rq.set(n, 8, q.byName || '', st.text);
-      rq.set(n, 9, q.at ? XL.serial(isoOf(q.at)) : null, st.when);
-      rq.set(n, 10, q.note || '', st.text);
-    });
-    rq.freeze = [1, 0];
-    rq.filter = [0, 0, Math.max(all.length, 1), heads.length - 1];
-    if (all.length) {
-      rq.rules.push({ at: [1, 0, all.length, heads.length - 1], rules: [{ dxf: B.dxf('FFC7CE'), formula: 'AND($A2<>"",$F2<>"Received",$A2<TODAY())' }] });
-    }
-    rq.landscape = true; rq.fitWidth = true; rq.titles = [0, 0];
     return B;
   }
 
@@ -3058,10 +3058,64 @@
   }
   function exportLookahead(ev) {
     if (!canView('plan')) return;
-    exportBook(ev.currentTarget, fileName('Field Calendar and Requests'), logo => lookaheadBook(weekStart(), logo));
+    exportBook(ev.currentTarget, fileName('Two Week Look Ahead'), logo => lookaheadBook(weekStart(), logo));
   }
   $('#exp-requests').addEventListener('click', exportLookahead);
   $('#btn-export').addEventListener('click', exportLookahead);
+
+  // What still has to be ordered for the two weeks of the look-ahead, with anything needed sooner that is still waiting.
+  // A line that was cut, handed out from the yard, ordered or received is not on it: the sheet is what the buyer sends.
+  function toOrder(w1) {
+    const last = addDays(w1, 13);
+    return reqsSeen().filter(q => q.status === 'open' && (q.needed || '') <= last).sort(byNeeded);
+  }
+  function requestsBook(list, w1) {
+    const GRAY = 'D9D9D9';
+    const B = XL.book({ name: 'Calibri', sz: 11 }, { name: 'Calibri', sz: 11 });
+    const st = {
+      title: B.style({ font: { b: 1, sz: 14 } }),
+      head: B.style({ font: { b: 1 }, fill: GRAY, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
+      text: B.style({ border: 'lrtb', v: 'center' }),
+      mid: B.style({ border: 'lrtb', h: 'center', v: 'center' }),
+      when: B.style({ border: 'lrtb', fmt: 'mm/dd/yyyy', h: 'center', v: 'center' }),
+      whole: B.style({ border: 'lrtb', fmt: 3, h: 'right', v: 'center' }),
+      two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' })
+    };
+    const heads = ['ITEM', 'QUANTITY', 'UNIT', 'NEEDED BY', 'TYPE', 'REQUESTED BY', 'NOTE'];
+    const job = jobCode(), sh = B.sheet('Material Requests');
+    const longest = list.reduce((n, q) => Math.max(n, (q.name || '').length), 0);
+    sh.cols = [Math.max(36, Math.min(64, Math.ceil(longest * 1.15) + 3)), 12, 8, 13, 12, 24, 44];
+    sh.row(0, 21); sh.set(0, 0, (job ? job + ' ' : '') + 'Material Requests ' + usDay(w1) + ' to ' + usDay(addDays(w1, 13)), st.title);
+    const H = 2;
+    sh.row(H, 30);
+    heads.forEach((h, c) => sh.set(H, c, h, st.head));
+    let r = H + 1;
+    for (const q of list) {
+      sh.row(r, 18);
+      sh.set(r, 0, q.name || '', st.text);
+      sh.set(r, 1, num(q.qty), wholeOr2(q.qty, st.whole, st.two));
+      sh.set(r, 2, q.unit || '', st.mid);
+      sh.set(r, 3, q.needed ? XL.serial(q.needed) : null, st.when);
+      sh.set(r, 4, q.kind === 'equipment' ? 'Equipment' : 'Material', st.mid);
+      sh.set(r, 5, q.byName || '', st.text);
+      sh.set(r, 6, q.note || '', st.text);
+      r++;
+    }
+    sh.filter = [H, 0, r - 1, heads.length - 1];
+    sh.freeze = [H + 1, 1];
+    // a line whose date has already passed stands out
+    sh.rules.push({ at: [H + 1, 0, r - 1, heads.length - 1], rules: [{ dxf: B.dxf('FFC7CE'), formula: 'AND($D' + (H + 2) + '<>"",$D' + (H + 2) + '<TODAY())' }] });
+    sh.landscape = true; sh.fitWidth = true; sh.titles = [H, H];
+    return B;
+  }
+  function exportRequests(ev) {
+    if (!can('req')) return;
+    const w1 = weekStart(), list = toOrder(w1);
+    if (!list.length) { toast('Nothing is waiting to be ordered for those two weeks.'); return; }
+    exportBook(ev.currentTarget, fileName('Material Requests'), () => requestsBook(list, w1));
+  }
+  $('#exp-reqs').addEventListener('click', exportRequests);
+  $('#req-export').addEventListener('click', exportRequests);
   $('#exp-inventory').addEventListener('click', ev => {
     if (!can('inv')) return;
     exportBook(ev.currentTarget, fileName('Material Inventory'), inventoryBook);
@@ -3358,11 +3412,12 @@
     S.site = null; S.banner = '';
     T.last = null; CT.section = ''; CT.vals = new Map();
     for (const id of ['#txn-area', '#txn-cost', '#fl-area', '#fl-cost', '#area-list', '#cost-list', '#count-rows']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
+    for (const id of ['#it-unit', '#rq-unit', '#ln-unit', '#ls-unit', '#rv-unit']) unitReset($(id), '', '');     // a unit of the last person's own does not stay in the box
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
     S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.planOpen.clear(); S.usersErr = '';
     S.actTab = 'log'; S.dvQ = ''; S.area = ''; S.dvOpen.clear();
     $('#q').value = ''; $('#log-q').value = ''; $('#dv-q').value = '';
-    $('#btn-add').hidden = true; $('#btn-request').hidden = true; $('#btn-recv').hidden = true; $('#out-chip').hidden = true;
+    $('#btn-add').hidden = true; $('#btn-request').hidden = true; $('#req-export').hidden = true; $('#btn-recv').hidden = true; $('#out-chip').hidden = true;
     for (const o of Array.from($('#f-section').options).slice(1)) o.remove();
     showGate('signin', msg || '');
     schedule();
@@ -3934,16 +3989,6 @@
   ];
   function closePickers() { for (const p of PICKERS) p.close(); }
 
-  // The units a request can be counted in: the ones the yard and the takeoff already use.
-  const REQ_LISTS = { key: '' };
-  function fillReqLists() {
-    const key = S.gen + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
-    if (REQ_LISTS.key === key && $('#req-unit-list').firstChild) return;
-    REQ_LISTS.key = key;
-    const units = new Set();
-    for (const x of Array.from(S.items.values()).concat(S.catalog)) if (x.unit) units.add(x.unit);
-    fillDatalist($('#req-unit-list'), Array.from(units).sort(collator.compare));
-  }
   function reqBtn(act, id, text, cls) {
     return el('button', { type: 'button', class: 'btn small' + (cls ? ' ' + cls : ''), 'data-req': act, 'data-id': id, text: text });
   }
@@ -4073,6 +4118,7 @@
     $('#req-range').value = S.reqRange;
     $('#req-group').value = group;
     $('#btn-request').hidden = !can('req_make');
+    $('#req-export').hidden = !can('req');
     // Someone is typing why a line is cut: the list is left alone until they are done.
     if (document.activeElement && document.activeElement.classList.contains('cut-why') && $('#reqs').contains(document.activeElement)) return;
 
@@ -4358,7 +4404,7 @@
   }
   $('#ln-kind').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-kind]');
-    if (b) setLineKind(b.dataset.kind);
+    if (b) { setLineKind(b.dataset.kind); lineUnit(); }
   });
   function openLine(id, week, kind) {
     if (!canPlan()) return;
@@ -4372,25 +4418,26 @@
     $('#line-week').textContent = fmtDay(w) + ' – ' + fmtDay(addDays(w, 5));
     $('#ln-name').value = l ? (l.name || '') : '';
     $('#ln-qty').value = l && l.qty != null ? String(num(l.qty)) : '';
-    $('#ln-unit').value = l ? (l.unit || '') : '';
+    unitReset($('#ln-unit'), l ? l.unit : '', l ? l.name : '', l ? l.kind : kind);
     const tied = l ? lineItem(l) : null;
     $('#ln-item').value = tied ? tied.name : '';
     L.auto = '';
     $('#line-delete').hidden = !l;
     $('#line-more').hidden = !!l;
-    fillReqLists();
     setLineKind(l ? l.kind : kind);
     showErr($('#line-err'), '');
     busy($('#line-form'), false);
     openDialog($('#dlg-line'));
     if (l && TOUCH.matches) $('#line-heading').focus(); else $('#ln-name').focus();
   }
+  function lineUnit() {
+    const name = $('#ln-name').value, it = L.kind !== 'equipment' && can('inv') ? itemByName(name) : null;
+    unitAuto($('#ln-unit'), name, L.kind === 'equipment' ? null : it || catalogByName(name), L.kind);
+    return it;
+  }
   $('#ln-name').addEventListener('input', () => {
+    const it = lineUnit();
     if (L.kind === 'equipment') return;
-    const name = $('#ln-name').value;
-    const it = can('inv') ? itemByName(name) : null;
-    const from = it || catalogByName(name);
-    if (from && from.unit) $('#ln-unit').value = from.unit;
     // A name that is in the yard ties the line to that material, unless someone already picked another one.
     const box = $('#ln-item');
     if (can('inv') && (!box.value.trim() || up(box.value) === L.auto)) {
@@ -4400,7 +4447,7 @@
   });
   $('#ln-item').addEventListener('input', () => {
     const it = itemByName($('#ln-item').value);
-    if (it && it.unit && !$('#ln-unit').value.trim()) $('#ln-unit').value = it.unit;
+    if (it && it.unit && !$('#ln-unit').dataset.hand) setUnit($('#ln-unit'), it.unit);
   });
   $('#line-form').addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -4425,7 +4472,7 @@
       toast(L.id == null ? 'Line added.' : 'Line saved.', out.queued);
       if (more && L.id == null) {
         again = true;
-        $('#ln-name').value = ''; $('#ln-qty').value = ''; $('#ln-unit').value = ''; $('#ln-item').value = ''; L.auto = '';
+        $('#ln-name').value = ''; $('#ln-qty').value = ''; unitReset($('#ln-unit'), '', '', L.kind); $('#ln-item').value = ''; L.auto = '';
       } else {
         closeDialog($('#dlg-line'));
       }
@@ -4508,7 +4555,7 @@
   }
   $('#rq-kind').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-kind]');
-    if (b) setReqKind(b.dataset.kind);
+    if (b) { setReqKind(b.dataset.kind); reqUnit(); }
   });
   // The person who asked may change their own waiting line. Someone who orders may change anyone's, and says why.
   function openReq(id) {
@@ -4519,23 +4566,22 @@
     R.id = id;
     $('#rq-name').value = r.name || '';
     $('#rq-qty').value = String(num(r.qty));
-    $('#rq-unit').value = r.unit || '';
+    unitReset($('#rq-unit'), r.unit, r.name, r.kind);
     $('#rq-needed').value = r.needed || '';
     $('#rq-note').value = r.note || '';
     $('#rq-why').value = '';
     $('#rq-why-wrap').hidden = mine;
-    fillReqLists();
     setReqKind(r.kind);
     showErr($('#req-err'), '');
     busy($('#req-form'), false);
     openDialog($('#dlg-req'));
     $('#rq-qty').focus();
   }
-  $('#rq-name').addEventListener('input', () => {
-    if (R.kind === 'equipment') return;
-    const from = updateReqStock() || catalogByName($('#rq-name').value);
-    if (from && from.unit) $('#rq-unit').value = from.unit;
-  });
+  function reqUnit() {
+    const name = $('#rq-name').value, it = updateReqStock();
+    unitAuto($('#rq-unit'), name, R.kind === 'equipment' ? null : it || catalogByName(name), R.kind);
+  }
+  $('#rq-name').addEventListener('input', reqUnit);
   $('#req-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const form = ev.currentTarget, err = $('#req-err');
@@ -4613,7 +4659,7 @@
     const twin = LM.lines.find(l => sameThing(l, x) && (l.unit || '') === unit);
     if (twin) twin.qty = round4(num(twin.qty) + qty); else LM.lines.push(x);
     showErr(err, '');
-    $('#ls-name').value = ''; $('#ls-qty').value = ''; $('#ls-unit').value = '';
+    $('#ls-name').value = ''; $('#ls-qty').value = ''; unitReset($('#ls-unit'), '', '', LM.kind);
     closePickers();
     listStock();
     renderList();
@@ -4628,14 +4674,13 @@
     if (d && S.lists.has(d.id)) d = null;       // that one was sent
     const lines = d && Array.isArray(d.lines) ? d.lines.filter(x => x && typeof x.name === 'string' && num(x.qty) > 0) : [];
     LM.id = d && typeof d.id === 'string' && d.id && lines.length ? d.id : uuid();
-    LM.lines = lines.map(x => ({ kind: x.kind === 'equipment' ? 'equipment' : 'material', name: up(x.name), qty: num(x.qty), unit: up(x.unit), itemId: x.itemId || '' }));
+    LM.lines = lines.map(x => ({ kind: x.kind === 'equipment' ? 'equipment' : 'material', name: up(x.name), qty: num(x.qty), unit: unitName(x.unit), itemId: x.itemId || '' }));
     $('#ls-needed').min = today();
     $('#ls-needed').value = d && typeof d.needed === 'string' && d.needed >= today() ? d.needed : '';
     $('#ls-note').value = d && typeof d.note === 'string' ? d.note : '';
     $('#ls-name').value = item ? (item.name || '') : '';
     $('#ls-qty').value = '';
-    $('#ls-unit').value = item ? (item.unit || '') : '';
-    fillReqLists();
+    unitReset($('#ls-unit'), item ? item.unit : '', item ? item.name : '');
     setListKind('material');
     renderList();
     showErr($('#list-err'), '');
@@ -4645,13 +4690,13 @@
   }
   $('#ls-kind').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-kind]');
-    if (b) setListKind(b.dataset.kind);
+    if (b) { setListKind(b.dataset.kind); listUnit(); }
   });
-  $('#ls-name').addEventListener('input', () => {
-    if (LM.kind === 'equipment') return;
-    const from = listStock() || catalogByName($('#ls-name').value);
-    if (from && from.unit) $('#ls-unit').value = from.unit;
-  });
+  function listUnit() {
+    const name = $('#ls-name').value, it = listStock();
+    unitAuto($('#ls-unit'), name, LM.kind === 'equipment' ? null : it || catalogByName(name), LM.kind);
+  }
+  $('#ls-name').addEventListener('input', listUnit);
   $('#ls-add').addEventListener('click', addListLine);
   // Enter in the entry boxes adds the line. It does not send the list.
   for (const id of ['#ls-name', '#ls-qty', '#ls-unit']) {
@@ -4992,8 +5037,7 @@
     $('#rv-vendor').value = txt(d && d.vendor); $('#rv-po').value = txt(d && d.po); $('#rv-note').value = txt(d && d.note); $('#rv-find').value = '';
     $('#rv-signed').value = txt(d && d.signed) || (S.me ? S.me.name || '' : '');
     $('#rv-at').value = d && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d.at || '') ? d.at : today() + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
-    $('#rv-name').value = ''; $('#rv-qty').value = ''; $('#rv-unit').value = '';
-    fillReqLists();
+    $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind);
     fillDatalist($('#vendor-list'), Array.from(new Set(Array.from(S.deliveries.values(), d => d.vendor).concat(S.log.filter(e => e.kind === 'receive').map(e => e.who)).filter(Boolean))).sort(collator.compare).slice(0, 80));
     setRecvKind('material');
     renderRecv();
@@ -5023,7 +5067,7 @@
     RV.extra.push({ kind: RV.kind, name: name, qty: qty, unit: unit || (it ? it.unit : '') || '', itemId: it ? it.id : '',
       newItemId: it || RV.kind === 'equipment' ? '' : newItemId(), type: cat && cat.type ? cat.type : '' });
     showErr(err, '');
-    $('#rv-name').value = ''; $('#rv-qty').value = ''; $('#rv-unit').value = '';
+    $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind);
     closePickers();
     renderRecv();
     keepRecv();
@@ -5043,13 +5087,13 @@
   });
   $('#rv-kind').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-kind]');
-    if (b) setRecvKind(b.dataset.kind);
+    if (b) { setRecvKind(b.dataset.kind); recvUnit(); }
   });
-  $('#rv-name').addEventListener('input', () => {
-    if (RV.kind === 'equipment') return;
-    const from = itemByName($('#rv-name').value) || catalogByName($('#rv-name').value);
-    if (from && from.unit) $('#rv-unit').value = from.unit;
-  });
+  function recvUnit() {
+    const name = $('#rv-name').value;
+    unitAuto($('#rv-unit'), name, RV.kind === 'equipment' ? null : itemByName(name) || catalogByName(name), RV.kind);
+  }
+  $('#rv-name').addEventListener('input', recvUnit);
   $('#rv-add').addEventListener('click', addRecvExtra);
   for (const id of ['#rv-name', '#rv-qty', '#rv-unit']) {
     $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.defaultPrevented) { ev.preventDefault(); addRecvExtra(); } });
@@ -5395,9 +5439,9 @@
     $('#me-name').textContent = S.me ? S.me.name : '';
     $('#me-role').textContent = S.me ? [tr(ROLES[S.me.role] || ''), S.me.username].filter(Boolean).join(' · ') : '';
     for (const b of $('#lang-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
-    const exp = { inventory: can('inv'), activity: can('log'), requests: can('plan'), deliveries: can('recv'), usage: can('log') };
+    const exp = { inventory: can('inv'), activity: can('log'), requests: can('plan'), reqs: can('req'), deliveries: can('recv'), usage: can('log') };
     for (const k of Object.keys(exp)) $('#exp-' + k).hidden = !exp[k];
-    $('#card-export').hidden = !exp.inventory && !exp.activity && !exp.requests && !exp.deliveries && !exp.usage;
+    $('#card-export').hidden = !Object.keys(exp).some(k => exp[k]);
     const admin = isAdmin();
     // View as: for admins, and for an admin who is in another role's view right now
     const as = viewAs(), pick = $('#view-as'), sig = LANG + '|' + (as || 'admin');

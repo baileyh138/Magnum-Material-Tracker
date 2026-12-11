@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.210013">
+<meta name="mm-version" content="20261211.214609">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.210013"></script>
+<script defer src="config.js?v=20261211.214609"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -612,7 +612,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 .entry .f { display: grid; gap: 4px; min-width: 0; }
 .entry .wide { grid-column: 1 / -1; }
 .entry label { font-size: 13px; font-weight: 600; color: var(--muted); }
-.entry input { width: 100%; min-height: 38px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.entry input, .entry select { width: 100%; min-height: 38px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .entry input.up { text-transform: uppercase; }
 .entry .btn { grid-column: 1 / -1; }
 .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
@@ -1194,6 +1194,7 @@ button.req.dv:hover { background: var(--surface-2); }
           <option value="date">By date needed</option>
         </select>
       </div>
+      <button type="button" class="btn" id="req-export" hidden>Export</button>
       <button type="button" class="btn primary" id="btn-request" hidden><span class="lf">New material list</span><span class="ls">New list</span></button>
     </div>
     <p class="count" id="req-count"></p>
@@ -1243,6 +1244,7 @@ button.req.dv:hover { background: var(--surface-2); }
         <div class="card-row">
           <button type="button" class="btn" id="exp-inventory">Inventory as Excel</button>
           <button type="button" class="btn" id="exp-requests">Look-ahead as Excel</button>
+          <button type="button" class="btn" id="exp-reqs">Requests as Excel</button>
           <button type="button" class="btn" id="exp-activity">Activity as CSV</button>
           <button type="button" class="btn" id="exp-deliveries">Deliveries as Excel</button>
           <button type="button" class="btn" id="exp-usage">Usage by cost code</button>
@@ -1416,8 +1418,8 @@ button.req.dv:hover { background: var(--surface-2); }
         <input id="it-type" class="up" type="text" list="type-list" maxlength="40" autocomplete="off">
       </div>
       <div class="f">
-        <label for="it-unit">Unit or packaging</label>
-        <input id="it-unit" class="up" type="text" list="unit-list" maxlength="20" autocomplete="off">
+        <label for="it-unit">Unit</label>
+        <select id="it-unit"></select>
       </div>
       <div class="f">
         <label for="it-section">Section</label>
@@ -1494,8 +1496,8 @@ button.req.dv:hover { background: var(--surface-2); }
         <input id="rq-qty" class="num" type="number" inputmode="decimal" min="0" step="any" required>
       </div>
       <div class="f">
-        <label for="rq-unit">Unit or packaging</label>
-        <input id="rq-unit" class="up" type="text" list="req-unit-list" maxlength="20" autocomplete="off">
+        <label for="rq-unit">Unit</label>
+        <select id="rq-unit"></select>
       </div>
       <div class="f wide">
         <label for="rq-needed">Needed by</label>
@@ -1574,8 +1576,8 @@ button.req.dv:hover { background: var(--surface-2); }
         <input id="ln-qty" class="num" type="number" inputmode="decimal" min="0" step="any">
       </div>
       <div class="f">
-        <label for="ln-unit">Unit or packaging</label>
-        <input id="ln-unit" class="up" type="text" list="req-unit-list" maxlength="20" autocomplete="off">
+        <label for="ln-unit">Unit</label>
+        <select id="ln-unit"></select>
       </div>
       <div class="f wide" id="ln-item-f">
         <label for="ln-item">Yard material</label>
@@ -1649,7 +1651,7 @@ button.req.dv:hover { background: var(--surface-2); }
       </div>
       <div class="f">
         <label for="ls-unit">Unit</label>
-        <input id="ls-unit" class="up" type="text" list="req-unit-list" maxlength="20" autocomplete="off">
+        <select id="ls-unit"></select>
       </div>
       <button type="button" class="btn" id="ls-add">Add to list</button>
     </div>
@@ -1750,7 +1752,7 @@ button.req.dv:hover { background: var(--surface-2); }
       </div>
       <div class="f">
         <label for="rv-unit">Unit</label>
-        <input id="rv-unit" class="up" type="text" list="req-unit-list" maxlength="20" autocomplete="off">
+        <select id="rv-unit"></select>
       </div>
       <button type="button" class="btn" id="rv-add">Add</button>
     </div>
@@ -2047,17 +2049,15 @@ button.req.dv:hover { background: var(--surface-2); }
   </a>
 </nav>
 
-<datalist id="req-unit-list"></datalist>
 <datalist id="who-list"></datalist>
 <datalist id="vendor-list"></datalist>
 <datalist id="type-list"></datalist>
-<datalist id="unit-list"></datalist>
 <datalist id="section-list"></datalist>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="outbox.js?v=20261211.210013"></script>
-<script defer src="catalog.js?v=20261211.210013"></script>
-<script defer src="app.js?v=20261211.210013"></script>
+<script defer src="outbox.js?v=20261211.214609"></script>
+<script defer src="catalog.js?v=20261211.214609"></script>
+<script defer src="app.js?v=20261211.214609"></script>
 </body>
 </html>

@@ -1,11 +1,12 @@
 /* Common material names: the electrical commodities a crew asks for, whether or not the yard or the takeoff has them yet.
-   They are offered when someone types a material name. Each entry is [name, type, unit].
+   They are offered when someone types a material name. Each entry is [name, type, unit]. Conduit, wire and cable are
+   counted by the foot (FT). Everything else is counted each (EA).
    The names follow the yard list: size first, then what it is, in capitals. To add more, add a line below. */
 (function () {
   'use strict';
   const out = [], seen = new Set();
   const PVC = 'PVC', CF = 'CONDUIT & FITTINGS', WIRE = 'WIRE', HW = 'HARDWARE', CS = 'CON-SUPPLIES', TRAY = 'CABLE TRAY', LT = 'LIGHTING';
-  const U = 'UNITS', FT = 'FT';
+  const U = 'EA', FT = 'FT';
 
   function add(type, unit, name) {
     const n = String(name).replace(/\s+/g, ' ').trim().toUpperCase();
@@ -39,7 +40,7 @@
     ['2', '1-1/4'], ['2', '1-1/2'], ['2-1/2', '2'], ['3', '2'], ['3', '2-1/2'], ['4', '2'], ['4', '3'], ['5', '4'], ['6', '4'], ['6', '5']];
 
   /* ---------- PVC conduit and fittings ---------- */
-  each(PVC, U, '{0}" PVC SCH {1} CONDUIT {2}\'', T12, ['40', '80'], ['10', '20']);
+  each(PVC, FT, '{0}" PVC SCH {1} CONDUIT {2}\'', T12, ['40', '80'], ['10', '20']);
   each(PVC, U, '{0}" PVC SCH {1} {2}° ELBOW', T12, ['40', '80'], ['90', '45', '30']);
   each(PVC, U, '{0}" PVC SCH 40 {1}° ELBOW', T2UP, ['22-1/2', '11-1/4']);
   for (const s of Object.keys(RADII)) {
@@ -56,17 +57,17 @@
   each(PVC, U, '{0} PVC JUNCTION BOX', ['4" X 4" X 2"', '4" X 4" X 4"', '6" X 6" X 4"', '6" X 6" X 6"', '8" X 8" X 4"', '8" X 8" X 7"', '12" X 12" X 4"', '12" X 12" X 6"']);
   each(PVC, U, 'PVC FS BOX 1-GANG, {0}" HUBS', ['1/2', '3/4', '1']);
   each(PVC, U, '{0}" X {1}" DUCT SPACER {2}', DUCT, ['1-1/2', '2', '3'], ['BASES', 'INTERMEDIATES']);
-  each(PVC, U, '{0}" PVC {1} DUCT 20\'', DUCT, ['DB-120', 'EB-20', 'EB-35']);
+  each(PVC, FT, '{0}" PVC {1} DUCT 20\'', DUCT, ['DB-120', 'EB-20', 'EB-35']);
   each(PVC, FT, '{0}" HDPE CONDUIT, SDR {1}', ['1', '1-1/4', '1-1/2', '2', '3', '4', '6'], ['11', '13.5']);
   each(PVC, U, '{0}" HDPE COUPLING', ['1', '1-1/4', '1-1/2', '2', '3', '4', '6']);
-  each(CF, U, '{0}" FIBERGLASS CONDUIT 20\'', DUCT);
+  each(CF, FT, '{0}" FIBERGLASS CONDUIT 20\'', DUCT);
   each(CF, U, '{0}" FIBERGLASS 90° ELBOW, {1}"R', DUCT, ['36', '48']);
   each(CF, U, '{0}" FIBERGLASS TO PVC ADAPTER', DUCT);
   all(CS, U, ['PVC CEMENT, 1 PINT', 'PVC CEMENT, 1 QUART', 'PVC CEMENT, 1 GALLON', 'PVC PRIMER, 1 QUART', 'PVC CLEANER, 1 QUART']);
 
   /* ---------- EMT ---------- */
-  each(CF, U, '{0}" EMT CONDUIT 10\'', T10);
-  each(CF, U, '{0}" EMT CONDUIT 20\'', T10.slice(3));
+  each(CF, FT, '{0}" EMT CONDUIT 10\'', T10);
+  each(CF, FT, '{0}" EMT CONDUIT 20\'', T10.slice(3));
   each(CF, U, '{0}" EMT {1} {2}', T10, ['COMPRESSION', 'SET SCREW'], ['COUPLING', 'CONNECTOR', 'CONNECTOR, INSULATED']);
   each(CF, U, '{0}" EMT COMPRESSION {1}, RAINTIGHT', T10, ['COUPLING', 'CONNECTOR']);
   each(CF, U, '{0}" EMT {1}° ELBOWS', T10, ['90', '45']);
@@ -75,12 +76,13 @@
   each(CF, U, '{0}" 2-PIECE STRUT CLAMP', T12);
 
   /* ---------- rigid, IMC and threaded fittings ---------- */
-  each(CF, U, '{0}" {1} CONDUIT 10\'', T12, ['RIGID', 'ALUMINUM RIGID']);
-  each(CF, U, '{0}" IMC CONDUIT 10\'', T10);
+  each(CF, FT, '{0}" {1} CONDUIT 10\'', T12, ['RIGID', 'ALUMINUM RIGID']);
+  each(CF, FT, '{0}" IMC CONDUIT 10\'', T10);
   each(CF, U, '{0}" {1} COUPLING', T12, ['RIGID', '3-PIECE']);
   each(CF, U, '{0}" RIGID {1}° ELBOWS', T12, ['90', '45']);
   each(CF, U, '{0}" RIGID 90° ELBOWS, {1}"R', T2UP, ['36', '48']);
-  each(CF, U, '{0}" RIGID {1}, PVC COATED', T12, ['CONDUIT 10\'', 'COUPLING', '90° ELBOWS']);
+  each(CF, FT, '{0}" RIGID CONDUIT 10\', PVC COATED', T12);
+  each(CF, U, '{0}" RIGID {1}, PVC COATED', T12, ['COUPLING', '90° ELBOWS']);
   each(CF, U, '{0}" RIGID 90° ELBOWS, {1}"R, PVC COATED', T2UP, ['36', '48']);
   each(CF, U, '{0}" RIGID CLOSE NIPPLE', T12);
   each(CF, U, '{0}" X {1}" RIGID NIPPLE', T6, ['3', '4', '6', '8', '12']);
