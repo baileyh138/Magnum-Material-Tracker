@@ -18,8 +18,9 @@
   const S = {
     db: null, user: null, downloads: null, uid: null,
     token: '', me: null, rev: 0, misses: 0, gate: false,
-    requests: new Map(), plan: new Map(), lines: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
-    reqStatus: 'all', reqRange: '14', reqWeek: '', reqConfirm: null, planOpen: new Set(),
+    requests: new Map(), lists: new Map(), deliveries: new Map(), plan: new Map(), lines: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
+    reqStatus: 'all', reqRange: '14', reqGroup: '', reqCap: 150, reqWeek: '', reqConfirm: null, planOpen: new Set(),
+    actTab: 'log', dvQ: '', dvGroup: '', dvOpen: new Map(), area: '', online: true,
     canWrite: false, canWriteKnown: true,
     items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false, pendingCode: '',
     log: [], logSeen: false,
@@ -310,6 +311,79 @@
   };
   for (const k of Object.keys(ES_MORE)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_MORE[k];
 
+  /* ---------- Spanish for material lists, receiving and working with no service ---------- */
+
+  const ES_LISTS = {
+    'Waiting to send.': 'En espera de envío.', 'Waiting to send': 'En espera de envío', 'Not sent': 'No enviado',
+    'No service. Showing what this phone last loaded.': 'Sin servicio. Se muestra lo último que cargó este teléfono.',
+    '{0} change sent.': 'Se envió {0} cambio.', '{0} changes sent.': 'Se enviaron {0} cambios.',
+    '{0} waiting': '{0} en espera', '{0} not sent': '{0} sin enviar',
+    'Nothing is waiting': 'No hay nada en espera', 'Throw this change away?': '¿Descartar este cambio?', 'Throw away': 'Descartar',
+    'Keep it': 'Conservar', 'Try again': 'Reintentar', 'Send now': 'Enviar ahora', 'Sign out anyway': 'Cerrar sesión de todos modos',
+    'Sending.': 'Enviando.', 'No service yet. It sends by itself when there is.': 'Aún no hay servicio. Se envía solo cuando lo haya.',
+    'This phone could not save. Try again.': 'Este teléfono no pudo guardar. Inténtalo de nuevo.',
+    'This line was already ordered, handed out or cut.': 'Esta línea ya fue pedida, entregada o cortada.',
+    'This material is not in the yard list.': 'Este material no está en la lista del patio.',
+    'This was already asked for.': 'Esto ya se había solicitado.',
+    'The picture is no longer on this phone.': 'La foto ya no está en este teléfono.',
+    'Issue {0} {1} of {2}': 'Entregar {0} {1} de {2}', 'Receive {0} {1} of {2}': 'Recibir {0} {1} de {2}', 'Undo: {0}': 'Deshacer: {0}',
+    'Add {0}': 'Agregar {0}', 'Change {0}': 'Cambiar {0}', 'QR code off {0}': 'Quitar código QR de {0}', 'QR code on {0}': 'Código QR en {0}',
+    'Delete {0}': 'Eliminar {0}', 'Picture {0}': 'Foto {0}', 'Look-ahead: {0}': 'Programa: {0}',
+    'Material list: {0} line': 'Lista de material: {0} línea', 'Material list: {0} lines': 'Lista de material: {0} líneas',
+    'Order {0}': 'Pedir {0}', 'From the yard: {0}': 'Del patio: {0}', 'Cut {0}': 'Cortar {0}', 'Received {0}': 'Recibido {0}',
+    'Reopen {0}': 'Reabrir {0}', 'Delivery: {0}': 'Entrega: {0}',
+    'From the yard': 'Del patio', 'Cut': 'Cortado', 'On order': 'Ya pedido', 'Also asked': 'Ya solicitado',
+    'Already ordered: {0}': 'Ya pedido: {0}', 'Already requested: {0}': 'Ya solicitado: {0}', 'by {0}': 'por {0}',
+    '{0} of {1} received': '{0} de {1} recibido', 'Asked for {0}': 'Se pidió {0}', 'Cut by {0}': 'Cortado por {0}',
+    'Handed out by {0}': 'Entregado por {0}', 'Cut this line?': '¿Cortar esta línea?', 'Take this off the list?': '¿Quitar esto de la lista?',
+    'Reason': 'Motivo', 'Take off': 'Quitar', 'Order': 'Pedir', 'Change': 'Cambiar', 'Mark received': 'Marcar recibido', 'Reopen': 'Reabrir',
+    'Edit': 'Editar', 'Order all': 'Pedir todo', 'Sent {0}': 'Enviada {0}', '{0} line': '{0} línea', '{0} lines': '{0} líneas',
+    'Single requests': 'Solicitudes sueltas',
+    'Not ordered: {0} on {1} line': 'Sin pedir: {0} en {1} línea', 'Not ordered: {0} on {1} lines': 'Sin pedir: {0} en {1} líneas',
+    'On order: {0}': 'Pedido: {0}', 'Loading requests': 'Cargando solicitudes', 'No requests match': 'Ninguna solicitud coincide',
+    'No requests yet': 'Aún no hay solicitudes', '{0} request.': '{0} solicitud.', '{0} requests.': '{0} solicitudes.',
+    'Showing {0} of {1} requests.': 'Mostrando {0} de {1} solicitudes.', 'Nothing older.': 'No hay nada más antiguo.',
+    'Show more': 'Mostrar más', 'Show older': 'Mostrar anteriores', 'Group by': 'Agrupar por', 'By list': 'Por lista',
+    'By material': 'Por material', 'By date needed': 'Por fecha', 'New material list': 'Nueva lista de material', 'New list': 'Nueva lista',
+    'Change line': 'Cambiar línea', 'Reason for the change': 'Motivo del cambio', 'Request saved.': 'Solicitud guardada.',
+    'Material list': 'Lista de material', 'Add to list': 'Agregar a la lista', 'Send list': 'Enviar lista', 'Send list ({0})': 'Enviar lista ({0})',
+    'Send anyway': 'Enviar de todos modos', 'Unit': 'Unidad', 'Close': 'Cerrar', 'Type': 'Tipo',
+    'A list holds 200 lines. Send this one and start another.': 'Una lista admite 200 líneas. Envía esta y empieza otra.',
+    'Add at least one line.': 'Agrega al menos una línea.', 'List sent.': 'Lista enviada.', 'List saved.': 'Lista guardada.',
+    '{0} line is already requested or ordered. Take it off, or send anyway.': '{0} línea ya está solicitada o pedida. Quítala o envía de todos modos.',
+    '{0} lines are already requested or ordered. Take them off, or send anyway.': '{0} líneas ya están solicitadas o pedidas. Quítalas o envía de todos modos.',
+    'Name the material you need.': 'Escribe el material que necesitas.', 'Name the equipment you need.': 'Escribe el equipo que necesitas.',
+    'Pick the date you need it by.': 'Elige la fecha en que lo necesitas.',
+    'Marked ordered.': 'Marcado como pedido.', 'Marked received.': 'Marcado como recibido.', 'Back to not ordered.': 'De vuelta a sin pedir.',
+    'Line cut.': 'Línea cortada.', 'Taken off the list.': 'Quitado de la lista.', 'Handed out from the yard.': 'Entregado del patio.',
+    'Quantity handed out': 'Cantidad entregada', 'Hand out': 'Entregar',
+    'Receive delivery': 'Recibir entrega', 'Delivery': 'Entrega', 'Deliveries': 'Entregas', 'Take picture': 'Tomar foto',
+    'Add from photos': 'Agregar de fotos', 'Vendor': 'Proveedor', 'Signed for by': 'Firmó de recibido', 'Received at': 'Recibido a las',
+    'Not on a request': 'Sin solicitud', 'Search what is on order': 'Buscar en lo pedido',
+    'Search material, PO or person': 'Buscar material, OC o persona', 'Save delivery': 'Guardar entrega',
+    'Ordered: {0}': 'Pedido: {0}', 'Nothing on order matches': 'Nada de lo pedido coincide', 'Nothing is on order': 'No hay nada pedido',
+    '{0} more. Search to find them.': '{0} más. Busca para encontrarlos.', 'A delivery holds 20 pictures.': 'Una entrega admite 20 fotos.',
+    'That picture could not be read.': 'No se pudo leer esa foto.', 'Name the material.': 'Escribe el material.', 'Name the equipment.': 'Escribe el equipo.',
+    'Enter who signed for it.': 'Escribe quién firmó de recibido.', 'Enter how much came of {0}.': 'Escribe cuánto llegó de {0}.',
+    'Add a picture or tick what came.': 'Agrega una foto o marca lo que llegó.', 'Delivery saved.': 'Entrega guardada.',
+    'Activity or deliveries': 'Actividad o entregas', 'Search deliveries': 'Buscar entregas',
+    'Search vendor, PO, person or material': 'Buscar proveedor, OC, persona o material',
+    '{0} more': '{0} más', 'Signed by {0}': 'Firmó {0}', '{0} picture': '{0} foto', '{0} pictures': '{0} fotos',
+    'Loading deliveries': 'Cargando entregas', 'No deliveries match': 'Ninguna entrega coincide', 'No deliveries yet': 'Aún no hay entregas',
+    '{0} delivery.': '{0} entrega.', '{0} deliveries.': '{0} entregas.', 'Showing {0} of {1} deliveries.': 'Mostrando {0} de {1} entregas.',
+    'Signed by': 'Firmó', 'Logged by': 'Registró', 'Picture': 'Foto', 'No service': 'Sin servicio',
+    'Deliveries as Excel': 'Entregas en Excel', 'From': 'Desde', 'To': 'Hasta', 'With the pictures': 'Con las fotos', 'Save file': 'Guardar archivo',
+    'Pick the first and the last day.': 'Elige el primer y el último día.', 'No deliveries in those dates.': 'No hay entregas en esas fechas.',
+    '{0} pictures are too many for one file. Pick fewer days.': '{0} fotos son demasiadas para un archivo. Elige menos días.',
+    'Picture {0} of {1}': 'Foto {0} de {1}', 'Backup': 'Respaldo', 'Download backup': 'Descargar respaldo', 'Reading {0}': 'Leyendo {0}',
+    'Saved {0}': 'Guardado {0}', 'Send material lists': 'Enviar listas de material', 'Order, fill and cut requests': 'Pedir, surtir y cortar solicitudes',
+    'Receive deliveries': 'Recibir entregas', 'By day': 'Por día', 'By vendor': 'Por proveedor', 'By PO': 'Por OC', 'No vendor': 'Sin proveedor',
+    'No PO': 'Sin OC', '{0} delivery': '{0} entrega', '{0} deliveries': '{0} entregas', 'Section QR': 'QR de sección', 'Notes': 'Notas', 'Put material here': 'Poner material aquí', 'Put in section {0}': 'Poner en la sección {0}',
+    'Put {0} in section {1}': 'Poner {0} en la sección {1}', '{0} is in section {1}.': '{0} está en la sección {1}.', 'The material': 'El material',
+    'Section QR code': 'Código QR de sección', 'QR label': 'Etiqueta QR', 'See the look-ahead': 'Ver el programa', 'Change the look-ahead': 'Cambiar el programa'
+  };
+  for (const k of Object.keys(ES_LISTS)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_LISTS[k];
+
   let LANG = /^es/i.test(navigator.language || '') ? 'es' : 'en';
   try { const saved = localStorage.getItem('mm-lang'); if (saved === 'es' || saved === 'en') LANG = saved; } catch (e) { /* no saved choice */ }
   function tr(s) { return LANG === 'es' && typeof s === 'string' && Object.prototype.hasOwnProperty.call(ES, s) ? ES[s] : s; }
@@ -489,13 +563,19 @@
     if (code === 'slow_down') return 'Too many test emails. Try again in a few minutes.';
     if (code === 'bad_key') return 'The database key in config.js was not accepted.';
     if (code === 'server') return 'The database turned this down. Try again, and tell the admin if it keeps happening.';
+    if (code === 'settled') return 'This line was already ordered, handed out or cut.';
+    if (code === 'no_item') return 'This material is not in the yard list.';
+    if (code === 'short') return trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info && e.info.on), tr((e.info && e.info.unit) || ''));
+    if (code === 'duplicate') return 'This was already asked for.';
+    if (code === 'lost') return 'The picture is no longer on this phone.';
     return 'Could not reach the inventory. Check the connection and try again.';
   }
 
   let toastTimer = 0;
-  function toast(msg) {
+  // queued: the change is saved on the phone and has not reached the server yet.
+  function toast(msg, queued) {
     const box = $('#toast');
-    box.textContent = tr(msg);
+    box.textContent = tr(msg) + (queued ? ' ' + tr('Waiting to send.') : '');
     box.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { box.hidden = true; }, 4500);
@@ -581,11 +661,406 @@
   }
   function kept(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
 
+  /* ---------- data: kept on the phone, and changes waiting to be sent ---------- */
+
+  // BASE is what the server last sent. What is on screen (S.items and the rest) is BASE with the changes still
+  // waiting to be sent laid over it, so the app reads the same with or without service. BASE is also saved on the
+  // phone (outbox.js), which is what the app opens with when there is no service.
+  const STORE = window.MMStore && window.MMStore.available() ? window.MMStore : null;
+  const MAPS = ['items', 'requests', 'lists', 'plan', 'lines', 'deliveries'];
+  const BASE = { items: new Map(), log: [], requests: new Map(), lists: new Map(), plan: new Map(), lines: new Map(), deliveries: new Map() };
+  // Older rows, read a page at a time when someone asks for them. Kept for this visit only.
+  const OLDER = { requests: new Map(), lists: new Map(), deliveries: new Map(), log: [], end: {}, edge: {}, got: {} };
+  // ops: changes waiting to be sent (or turned down by the server: state "stuck"). sent: changes the server has
+  // taken that are not in BASE yet.
+  const OUT = { ops: [], sent: [], seq: 0, timer: 0, running: null, loaded: false, cacheBad: false, fullAt: 0, signout: false, confirm: '' };
+  const CACHE_V = 1, FULL_EVERY = 20 * 3600 * 1000, OLD_REQ_DAYS = 45, OLD_DELIV_DAYS = 30;
+
+  function uuid() {
+    if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, v => v.toString(16).padStart(2, '0')).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  function newItemId() { return 'm' + uuid().replace(/-/g, ''); }
+  function tempId(id) { return String(id).indexOf('p:') === 0; }     // made on this phone, not sent yet
+  function sameName(items, name) {
+    const n = up(name);
+    if (!n) return null;
+    for (const it of items.values()) if (up(it.name) === n) return it;
+    return null;
+  }
+
+  // How each kind of change shows on screen before the server has it. V holds copies: BASE is never changed here.
+  const PATCH = {
+    mm_post(V, a, o) {
+      const it = V.items.get(a.p_item), q = num(a.p_qty);
+      if (!it) return;
+      V.items.set(it.id, Object.assign({}, it, a.p_kind === 'issue' ? { used: round4(num(it.used) + q) } : { received: round4(num(it.received) + q) }));
+      V.log.push({ id: 'p:' + o.id, itemId: it.id, itemName: it.name, unit: it.unit, kind: a.p_kind, qty: q, date: a.p_day || isoOf(o.at),
+        who: a.p_who || '', ref: a.p_ref || '', note: a.p_note || '', at: o.at, by: o.uid, byName: S.me ? S.me.name : '', wait: o.state !== 'sent' });
+    },
+    mm_undo(V, a) {
+      const id = String(a.p_log), i = V.log.findIndex(e => e.id === id);
+      if (i < 0) return;
+      const e = V.log[i], it = V.items.get(e.itemId);
+      V.log.splice(i, 1);
+      if (!it) return;
+      V.items.set(it.id, Object.assign({}, it, e.kind === 'issue'
+        ? { used: Math.max(round4(num(it.used) - num(e.qty)), 0) } : { received: Math.max(round4(num(it.received) - num(e.qty)), 0) }));
+    },
+    mm_item_save(V, a, o) {
+      const d = a.p_data || {}, id = a.p_id || d.newId, cur = id ? V.items.get(id) : null;
+      if (!id || (a.p_id && !cur)) return;
+      if (a.p_move_from && V.items.has(a.p_move_from)) V.items.set(a.p_move_from, Object.assign({}, V.items.get(a.p_move_from), { code: '' }));
+      V.items.set(id, Object.assign({ id: id }, cur || {}, {
+        name: d.name, type: d.type || '', unit: d.unit || '', section: d.section || '', received: num(d.received), used: cur ? num(d.used) : 0,
+        min: d.min == null ? null : d.min, code: d.code || '', wait: o.state !== 'sent'
+      }));
+    },
+    mm_code_set(V, a) {
+      const it = V.items.get(a.p_id);
+      if (a.p_move_from && V.items.has(a.p_move_from)) V.items.set(a.p_move_from, Object.assign({}, V.items.get(a.p_move_from), { code: '' }));
+      if (it) V.items.set(it.id, Object.assign({}, it, { code: a.p_code || '' }));
+    },
+    mm_item_delete(V, a) { V.items.delete(a.p_id); },
+    mm_item_place(V, a) {
+      const it = V.items.get(a.p_id);
+      if (it) V.items.set(it.id, Object.assign({}, it, { section: a.p_section || '' }));
+    },
+    mm_request_save(V, a, o) {
+      const id = a.p_id == null ? '' : String(a.p_id), r = V.requests.get(id), d = a.p_data || {};
+      if (!r) return;
+      const n = Object.assign({}, r, { kind: d.kind === 'equipment' ? 'equipment' : 'material', itemId: d.itemId || '', name: d.name, qty: d.qty,
+        unit: d.unit || '', needed: d.needed, note: d.note || '', wait: o.state !== 'sent' });
+      if (r.by !== o.uid && num(d.qty) !== num(r.qty)) { n.asked = r.asked == null ? r.qty : r.asked; n.why = d.why || ''; }
+      V.requests.set(id, n);
+    },
+    mm_list_send(V, a, o) {
+      const d = a.p_data || {}, by = S.me ? S.me.name : '', at = num(d.at) || o.at;
+      if (V.lists.has(a.p_id)) return;       // the server's own copy is already here
+      V.lists.set(a.p_id, { id: a.p_id, by: o.uid, byName: by, at: at, needed: d.needed, note: d.note || '', wait: o.state !== 'sent' });
+      (d.lines || []).forEach((x, i) => {
+        const id = 'p:' + a.p_id + ':' + i;
+        V.requests.set(id, { id: id, kind: x.kind === 'equipment' ? 'equipment' : 'material', itemId: x.itemId || '', name: x.name, qty: x.qty, unit: x.unit || '',
+          needed: d.needed, note: x.note || '', status: 'open', by: o.uid, byName: by, at: at, po: '', eta: null, listId: a.p_id, asked: null, got: 0, why: '',
+          wait: o.state !== 'sent' });
+      });
+    },
+    mm_line_act(V, a, o) {
+      const id = String(a.p_id), r = V.requests.get(id), d = a.p_data || {};
+      if (!r) return;
+      const n = Object.assign({}, r, { statusBy: S.me ? S.me.name : '', statusAt: o.at, wait: o.state !== 'sent' });
+      if (a.p_act === 'order') { n.status = 'ordered'; n.po = d.po || ''; n.eta = d.eta || null; }
+      else if (a.p_act === 'cut') { n.status = 'cancelled'; n.why = d.why || ''; }
+      else if (a.p_act === 'reopen') { n.status = 'open'; n.po = ''; n.eta = null; n.why = ''; }
+      else if (a.p_act === 'received') { n.status = 'received'; n.got = Math.max(num(r.got), num(r.qty)); }
+      else if (a.p_act === 'fill') {
+        const q = d.qty == null ? num(r.qty) : num(d.qty), it = (r.itemId && V.items.get(r.itemId)) || sameName(V.items, r.name);
+        if (it) { V.items.set(it.id, Object.assign({}, it, { used: round4(num(it.used) + q) })); n.itemId = it.id; }
+        if (q !== num(r.qty)) n.asked = r.asked == null ? r.qty : r.asked;
+        n.status = 'filled'; n.qty = q; n.got = q;
+      }
+      V.requests.set(id, n);
+    },
+    mm_delivery_save(V, a, o) {
+      const d = a.p_data || {}, by = S.me ? S.me.name : '', cur = V.deliveries.get(a.p_id);
+      const head = { at: num(d.at) || o.at, vendor: d.vendor || '', po: d.po || '', signedBy: d.signedBy || '', note: d.note || '' };
+      if (cur) { V.deliveries.set(a.p_id, Object.assign({}, cur, head)); return; }      // already counted: only its heading changes
+      const lines = [];
+      for (const x of d.lines || []) {
+        const q = num(x.qty), r = x.requestId ? V.requests.get(String(x.requestId)) : null;
+        const kind = r ? r.kind : x.kind === 'equipment' ? 'equipment' : 'material', name = r ? r.name : x.name || '';
+        const unit = x.unit || (r ? r.unit : '') || '';
+        let item = x.itemId || (r ? r.itemId : '') || '';
+        if (kind === 'material') {
+          const it = (item && V.items.get(item)) || sameName(V.items, name);
+          if (it) { V.items.set(it.id, Object.assign({}, it, { received: round4(num(it.received) + q) })); item = it.id; }
+          else if (x.newItemId) {
+            V.items.set(x.newItemId, { id: x.newItemId, name: name, type: x.type || '', unit: unit, section: '', received: q, used: 0, min: null, code: '', wait: true });
+            item = x.newItemId;
+          }
+        } else {
+          item = '';
+        }
+        if (r) {
+          const got = round4(num(r.got) + q), live = r.status === 'open' || r.status === 'ordered';
+          V.requests.set(r.id, Object.assign({}, r, { got: got, itemId: item || r.itemId, status: live && (got >= num(r.qty) || x.done) ? 'received' : r.status,
+            po: r.po || d.po || '', statusBy: by, statusAt: o.at, wait: o.state !== 'sent' }));
+        }
+        lines.push({ requestId: r ? r.id : '', itemId: item, kind: kind, name: name, qty: q, unit: unit });
+      }
+      V.deliveries.set(a.p_id, Object.assign({ id: a.p_id, by: o.uid, byName: by, savedAt: o.at, photoCount: num(d.photos), lines: lines, photos: [], wait: o.state !== 'sent' }, head));
+    },
+    mm_plan_save(V, a) {
+      const d = a.p_data || {};
+      V.plan.set(a.p_week, Object.assign({ week: a.p_week }, V.plan.get(a.p_week) || {}, { work: d.work || '', crew: Array.isArray(d.crew) ? d.crew : [], byName: S.me ? S.me.name : '' }));
+    },
+    mm_plan_line_save(V, a, o) {
+      const d = a.p_data || {}, id = a.p_id == null ? 'p:' + o.id : String(a.p_id), cur = V.lines.get(id);
+      if (a.p_id != null && !cur) return;
+      const n = Object.assign({ id: id, pos: 1e9, deleted: false, byName: S.me ? S.me.name : '', itemId: null }, cur || {},
+        { week: d.week, kind: d.kind, name: d.name, qty: d.qty, unit: d.unit || '' });
+      if (Object.prototype.hasOwnProperty.call(d, 'itemId')) n.itemId = d.itemId || null;
+      V.lines.set(id, n);
+    },
+    mm_plan_line_delete(V, a) { V.lines.delete(String(a.p_id)); }
+  };
+
+  function rebuild() {
+    const V = { log: BASE.log };
+    for (const k of MAPS) V[k] = BASE[k];
+    for (const k of ['requests', 'lists', 'deliveries']) {
+      if (!OLDER[k].size) continue;
+      V[k] = new Map(OLDER[k]);
+      for (const [id, v] of BASE[k]) V[k].set(id, v);
+    }
+    if (OLDER.log.length) {
+      const have = new Set(BASE.log.map(e => e.id));
+      V.log = BASE.log.concat(OLDER.log.filter(e => !have.has(e.id)));
+    }
+    const pend = OUT.sent.concat(OUT.ops.filter(o => o.state === 'wait' && PATCH[o.fn])).sort((a, b) => num(a.seq) - num(b.seq));
+    if (pend.length) {
+      for (const k of MAPS) if (V[k] === BASE[k]) V[k] = new Map(BASE[k]);
+      V.log = V.log.slice();
+      for (const o of pend) {
+        try { PATCH[o.fn](V, o.args || {}, o); } catch (e) { /* a change that no longer fits what is there shows once it is sent */ }
+      }
+      V.log.sort((a, b) => num(b.at) - num(a.at));
+    }
+    for (const k of MAPS) S[k] = V[k];
+    S.log = V.log;
+    S.gen = (S.gen || 0) + 1;
+  }
+
+  function metaNow() {
+    return { v: CACHE_V, rev: S.rev, sig: permSig(S.me), site: S.site, people: S.people, catalog: S.catalog, mail: S.mail || null, mailTo: S.mailTo || [], fullAt: OUT.fullAt };
+  }
+  function everything() {
+    const puts = [];
+    for (const k of MAPS) for (const [id, v] of BASE[k]) puts.push([k, id, v]);
+    for (const e of BASE.log) puts.push(['log', e.id, e]);
+    return puts;
+  }
+  // Saves on the phone what the server just sent. If a save fails, the next one writes everything again.
+  function persist(full, puts, dels) {
+    if (!STORE || !S.me) return;
+    const all = full || OUT.cacheBad;
+    OUT.cacheBad = false;
+    STORE.recWrite(S.me.id, all ? everything() : puts, all ? [] : dels, all, metaNow()).catch(() => { OUT.cacheBad = true; });
+  }
+  // Opens with what the phone kept from last time. True when there was something to open with.
+  async function loadCache() {
+    if (!STORE || !S.me) return false;
+    const uid = S.me.id;
+    let meta, rows;
+    try {
+      meta = await STORE.get('meta|' + uid);
+      await refreshOut();
+      if (!meta || meta.v !== CACHE_V || meta.sig !== permSig(S.me) || !(num(meta.rev) > 0)) return false;
+      rows = await STORE.recAll(uid);
+    } catch (e) {
+      return false;
+    }
+    if (!S.me || S.me.id !== uid || S.rev > 0) return false;      // a load from the server got here first
+    const cutReq = Date.now() - (OLD_REQ_DAYS + 1) * 864e5, cutDeliv = Date.now() - (OLD_DELIV_DAYS + 1) * 864e5, dels = [];
+    for (const row of rows) {
+      const k = row.c, v = row.v;
+      if (!v) continue;
+      if (k === 'log') { BASE.log.push(v); continue; }
+      if (MAPS.indexOf(k) < 0) continue;
+      const id = k === 'plan' ? v.week : v.id;
+      // what was settled long ago is dropped from the phone; it is still on the server and can be read from there
+      if (k === 'requests' && v.status !== 'open' && v.status !== 'ordered' && num(v.statusAt || v.at) < cutReq) { dels.push([k, id]); continue; }
+      if (k === 'deliveries' && num(v.at) < cutDeliv) { dels.push([k, id]); continue; }
+      BASE[k].set(id, v);
+    }
+    BASE.log.sort((a, b) => num(b.at) - num(a.at));
+    for (const e of BASE.log.splice(LOG_LIMIT)) dels.push(['log', e.id]);
+    const used = new Set(Array.from(BASE.requests.values(), r => r.listId));
+    for (const [id, l] of BASE.lists) if (!used.has(id) && num(l.at) < cutReq) { BASE.lists.delete(id); dels.push(['lists', id]); }
+    for (const e of BASE.log) if (e.by) S.names[e.by] = e.byName || '';
+    S.rev = num(meta.rev);
+    S.site = meta.site || null;
+    S.people = Array.isArray(meta.people) ? meta.people : [];
+    S.catalog = Array.isArray(meta.catalog) ? meta.catalog : [];
+    S.mail = meta.mail || null;
+    S.mailTo = Array.isArray(meta.mailTo) ? meta.mailTo : [];
+    OUT.fullAt = num(meta.fullAt);
+    S.canWrite = can('inv_edit');
+    S.itemsSeen = true; S.itemsLoaded = true; S.logSeen = true;
+    rebuild();
+    if (dels.length) STORE.recWrite(uid, [], dels, false, null).catch(() => {});
+    return true;
+  }
+  // Reads the waiting changes back from the phone: at the start, and after another tab or the background sender ran.
+  async function refreshOut() {
+    if (!STORE || !S.me) return;
+    const uid = S.me.id;
+    let all;
+    try { all = await STORE.outAll(); } catch (e) { return; }
+    if (!S.me || S.me.id !== uid) return;
+    OUT.loaded = true;
+    for (const o of all) OUT.seq = Math.max(OUT.seq, num(o.seq));
+    const mine = all.filter(o => o.uid === uid), left = new Set(mine.map(o => o.id));
+    const gone = OUT.ops.some(o => o.state === 'wait' && !left.has(o.id));
+    OUT.ops = mine;
+    rebuild();
+    schedule();
+    if (gone) syncNow();      // something was sent from elsewhere: load what it changed
+    kick(true);
+  }
+  function locked(work) {
+    return navigator.locks && navigator.locks.request ? navigator.locks.request('mm-outbox', work) : work();
+  }
+  function opGone(id) {
+    const i = OUT.ops.findIndex(o => o.id === id);
+    return i < 0 ? null : OUT.ops.splice(i, 1)[0];
+  }
+  // The server took it. It stays laid over BASE until a load brings it back from the server.
+  function opSent(id, out) {
+    const op = opGone(id);
+    if (op && PATCH[op.fn]) OUT.sent.push(Object.assign({}, op, { state: 'sent', rev: num(out && out.rev) }));
+  }
+  // Asks the server to make one change. Only the database turning it down counts as "no": anything else (no
+  // signal, a timeout, a network that answers with its own page) is "no service", and the change waits.
+  async function askDo(op) {
+    try {
+      return await call('mm_do', { p_op: op.id, p_fn: op.fn, p_args: op.args });
+    } catch (e) {
+      if (e && (e.info || e.code === 'auth')) throw e;
+      throw failure('unavailable');
+    }
+  }
+  /* A change that can wait for service. It is written to the phone first, then sent. The answer is the server's, or
+     { queued: true } when there is no service: the change then shows on screen and goes out by itself later.
+     label: how the change reads in the waiting list, as [text, value, value]. more: pictures that go with it. */
+  async function send(fn, args, label, more) {
+    if (!S.me || !S.token) throw failure('auth');
+    const base = Math.max(OUT.seq + 1, Date.now());
+    const op = { id: uuid(), seq: base, uid: S.me.id, fn: fn, args: args, at: Date.now(), label: label || [fn], state: 'wait' };
+    const pics = (more || []).map((p, i) => ({
+      id: uuid(), seq: base + 1 + i, uid: op.uid, kind: 'photo', fn: 'mm_photo_put', pix: p.id, at: op.at, state: 'wait', label: ['Picture {0}', String(i + 1)],
+      args: { p_id: p.id, p_delivery: p.delivery, p_pos: i, p_w: p.w, p_h: p.h }
+    }));
+    OUT.seq = base + pics.length;
+    let kept = false;
+    if (STORE) {
+      try {
+        await STORE.outAdd([op].concat(pics), (more || []).map(p => ({ id: p.id, buf: p.buf, w: p.w, h: p.h })));
+        kept = true;
+      } catch (e) { /* the phone would not keep it: it can still go out now, if there is service */ }
+    }
+    if (!kept) {
+      const out = await call('mm_do', { p_op: op.id, p_fn: fn, p_args: args });
+      for (const p of pics) {
+        const src = more[p.args.p_pos];
+        await call('mm_photo_put', Object.assign({}, p.args, { p_b64: window.MMStore ? window.MMStore.b64(src.buf) : '' }));
+      }
+      syncNow();
+      return out;
+    }
+    const behind = OUT.ops.some(o => o.state === 'wait');
+    OUT.ops.push(op, ...pics);
+    if (!behind) {
+      let out = null, refused = null;
+      await locked(async () => {
+        let cur = null;
+        try { cur = (await STORE.outAll()).find(o => o.id === op.id) || null; } catch (e) { return; }
+        if (!cur) { opSent(op.id, null); out = { ok: true }; return; }       // another tab or the background sender got to it first
+        try {
+          if (cur.state !== 'stuck') out = await askDo(op);
+          else refused = Object.assign(failure(cur.why || 'server'), { info: cur.info || null });
+        } catch (e) {
+          if (e.code === 'unavailable' || e.code === 'auth') { if (e.code === 'auth') refused = e; return; }
+          refused = e;
+        }
+        if (refused && refused.code !== 'auth') {
+          // turned down: nothing of it stays behind, and the form says why
+          for (const x of [op].concat(pics)) { try { await STORE.outDel(x.id, x.pix || null); } catch (e) { /* cleared on the next pass */ } opGone(x.id); }
+          return;
+        }
+        if (out) { try { await STORE.outDel(op.id, null); } catch (e) { /* sending it again changes nothing */ } opSent(op.id, out); }
+      });
+      if (refused) { rebuild(); schedule(); throw refused; }
+      if (out) {
+        rebuild(); schedule();
+        syncNow();
+        kick(true);        // its pictures follow
+        return out;
+      }
+    }
+    rebuild();
+    schedule();
+    kick(true);
+    backgroundSend();
+    return { queued: true };
+  }
+  function kick(soon) {
+    clearTimeout(OUT.timer);
+    if (!S.token || !STORE || !OUT.ops.some(o => o.state === 'wait')) return;
+    OUT.timer = setTimeout(flush, soon ? 80 : 15000);
+  }
+  // Sends what is waiting, oldest first. Runs when service comes back, when the app is looked at again, and on a timer
+  // while anything waits.
+  function flush() {
+    if (!S.token || !S.me || !STORE) return Promise.resolve();
+    if (OUT.running) return OUT.running;
+    const mine = S.token, uid = S.me.id;
+    let n = 0;
+    OUT.running = (async () => {
+      let res = null;
+      try {
+        res = await STORE.flush({
+          uid: uid,
+          send: async (fn, args) => {
+            try { return await rpc(fn, Object.assign({ p_token: mine }, args)); }
+            catch (e) { if (e && (e.info || e.code === 'auth')) throw e; throw failure('unavailable'); }
+          },
+          onSent: (op, out) => { n++; if (S.token === mine) { opSent(op.id, out); rebuild(); schedule(); } },
+          onStuck: op => {
+            if (S.token !== mine) return;
+            const cur = OUT.ops.find(o => o.id === op.id);
+            if (cur) { cur.state = 'stuck'; cur.why = op.why; cur.info = op.info; }
+            rebuild(); schedule();
+          }
+        });
+      } catch (e) { /* the phone's storage was busy: the timer tries again */ }
+      OUT.running = null;
+      if (S.token !== mine) return;
+      if (res && !res.offline) S.online = true;
+      if (n) {
+        toast(trf(n === 1 ? '{0} change sent.' : '{0} changes sent.', fmt(n)));
+        syncNow();
+      }
+      await refreshOut();
+      kick();
+    })();
+    return OUT.running;
+  }
+  // Where the phone allows it (Android), ask for what is waiting to be sent even if the app is closed by then.
+  function backgroundSend() {
+    try {
+      if (!('serviceWorker' in navigator)) return;
+      navigator.serviceWorker.ready.then(reg => { if (reg.sync && reg.sync.register) return reg.sync.register('mm-out'); }).catch(() => {});
+    } catch (e) { /* the app sends when it is next open */ }
+  }
+  function opLabel(o) { return Array.isArray(o.label) && o.label.length ? trf.apply(null, o.label) : ''; }
+
   function resetData() {
     S.rev = 0;
-    S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.lines = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
+    for (const k of MAPS) BASE[k] = new Map();
+    BASE.log = [];
+    for (const k of ['requests', 'lists', 'deliveries']) OLDER[k] = new Map();
+    OLDER.log = []; OLDER.end = {}; OLDER.edge = {}; OLDER.got = {};
+    OUT.sent = []; OUT.fullAt = 0;
+    S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
     S.mail = null; S.mailTo = [];
     S.itemsSeen = false; S.itemsLoaded = false; S.itemsFresh = false; S.logSeen = false;
+    S.reqCap = 150;
+    rebuild();
   }
 
   // Takes what the server sent: everything on a full load, or only what changed since the last one.
@@ -594,26 +1069,32 @@
     S.me = d.me;
     keep(ME_KEY, JSON.stringify(d.me));
     if (!d.full && before && before !== permSig(d.me)) { resetData(); return true; }   // permissions changed: start over with what is allowed now
+    const puts = [], dels = [];
+    const take = (k, id, v, gone) => { if (gone) { BASE[k].delete(id); dels.push([k, id]); } else { BASE[k].set(id, v); puts.push([k, id, v]); } };
     if (d.full) {
-      S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.lines = new Map();
+      for (const k of MAPS) BASE[k] = new Map();
+      BASE.log = [];
       S.people = Array.isArray(d.people) ? d.people : [];
       S.catalog = Array.isArray(d.catalog) ? d.catalog.filter(c => c && typeof c.name === 'string' && c.name) : [];
+      OUT.fullAt = Date.now();
     }
-    for (const it of d.items || []) { if (it.deleted) S.items.delete(it.id); else S.items.set(it.id, it); }
+    for (const it of d.items || []) take('items', it.id, it, it.deleted);
     if ((d.log || []).length) {
-      const m = new Map(S.log.map(e => [e.id, e]));
+      const m = new Map(BASE.log.map(e => [e.id, e]));
       for (const e of d.log) {
-        if (e.undone) m.delete(e.id); else m.set(e.id, e);
+        if (e.undone) { m.delete(e.id); dels.push(['log', e.id]); } else { m.set(e.id, e); puts.push(['log', e.id, e]); }
         if (e.by) S.names[e.by] = e.byName || '';
       }
-      S.log = Array.from(m.values()).sort((a, b) => num(b.at) - num(a.at)).slice(0, LOG_LIMIT);
+      BASE.log = Array.from(m.values()).sort((a, b) => num(b.at) - num(a.at)).slice(0, OLDER.log.length ? 5000 : LOG_LIMIT);
     }
-    for (const r of d.requests || []) { if (r.status === 'cancelled') S.requests.delete(r.id); else S.requests.set(r.id, r); }
-    for (const p of d.plan || []) if (p && /^\d{4}-\d{2}-\d{2}$/.test(p.week || '')) S.plan.set(p.week, p);
+    // A single request that was cancelled is gone. A line cut from a list stays, so the person who asked sees it was cut.
+    for (const r of d.requests || []) take('requests', r.id, r, r.status === 'cancelled' && !r.listId);
+    for (const l of d.lists || []) if (l && l.id) take('lists', l.id, l, false);
+    for (const p of d.plan || []) if (p && /^\d{4}-\d{2}-\d{2}$/.test(p.week || '')) take('plan', p.week, p, false);
     for (const l of d.planLines || []) {
-      if (!l || !l.id) continue;
-      if (l.deleted || !/^\d{4}-\d{2}-\d{2}$/.test(l.week || '')) S.lines.delete(l.id); else S.lines.set(l.id, l);
+      if (l && l.id) take('lines', l.id, l, l.deleted || !/^\d{4}-\d{2}-\d{2}$/.test(l.week || ''));
     }
+    for (const v of d.deliveries || []) if (v && v.id) take('deliveries', v.id, v, false);
     S.site = d.site || null;
     if (d.full) S.mail = d.mail && typeof d.mail === 'object' ? d.mail : null;     // the request-email settings: admins only
     // Who a request is emailed to, when the email is a draft the person sends. It comes on a full load and when it changes.
@@ -623,9 +1104,16 @@
     S.canWrite = can('inv_edit');
     S.itemsSeen = true; S.itemsLoaded = true; S.itemsFresh = true; S.logSeen = true;
     S.misses = 0;
+    S.online = true;
     S.banner = '';
+    OUT.sent = OUT.sent.filter(o => num(o.rev) > S.rev);      // what the server took is now in what it sent back
+    rebuild();
+    persist(!!d.full, puts, dels);
+    if (!OUT.loaded) refreshOut();
     return false;
   }
+  // Now and then everything is loaded again instead of only what changed, so the copy on the phone cannot drift.
+  function fullDue() { return S.rev > 0 && Date.now() - OUT.fullAt > FULL_EVERY; }
 
   let syncing = null, syncAgain = false, pollTimer = 0;
   function syncNow() {
@@ -636,17 +1124,19 @@
       try {
         do {
           syncAgain = false;
-          const d = await call('mm_sync', { p_rev: S.rev });
+          const d = await call('mm_sync', { p_rev: fullDue() ? 0 : S.rev });
           if (S.token !== mine) return;      // signed out, or someone else signed in, while this was on its way
           if (applySync(d)) syncAgain = true;
           schedule();
+          kick(true);      // service is here: send what was waiting
         } while (syncAgain && S.token === mine);
       } catch (e) {
         if (e.code === 'auth' || S.token !== mine) return;
         S.misses = (S.misses || 0) + 1;
+        if (e.code === 'unavailable') S.online = false;
         if (!S.itemsSeen || S.misses >= 2) {
           S.banner = e.code === 'unavailable'
-            ? (S.itemsSeen ? 'These counts may be out of date. Still trying to reach the inventory.' : 'The inventory can\'t be reached yet. Still trying.')
+            ? (S.itemsSeen ? 'No service. Showing what this phone last loaded.' : 'The inventory can\'t be reached yet. Still trying.')
             : explain(e);
           schedule();
         }
@@ -664,29 +1154,33 @@
       poll();
     }, POLL_MS);
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
-  window.addEventListener('online', () => { syncNow(); });
-  window.addEventListener('focus', () => { syncNow(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncNow(); refreshOut(); } });
+  window.addEventListener('online', () => { syncNow(); kick(true); });
+  window.addEventListener('focus', () => { syncNow(); kick(true); });
+  window.addEventListener('pageshow', () => { kick(true); });
 
   /* ---------- data: writes ---------- */
 
   async function postTxn(id, kind, qty, extra) {
     const it = S.items.get(id);
+    if (!it) throw userErr('This material was removed from the inventory.');
+    // With no service the server cannot say there is not enough, so the phone checks against what it knows.
+    if (kind === 'issue' && qty > avail(it)) throw userErr(trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(avail(it)), tr(it.unit || '')));
+    let out;
     try {
-      await call('mm_post', { p_item: id, p_kind: kind, p_qty: qty, p_day: extra.date || null, p_who: extra.who || '', p_ref: extra.ref || '', p_note: extra.note || '' });
+      out = await send('mm_post', { p_item: id, p_kind: kind, p_qty: qty, p_day: extra.date || null, p_who: extra.who || '', p_ref: extra.ref || '', p_note: extra.note || '' },
+        [kind === 'issue' ? 'Issue {0} {1} of {2}' : 'Receive {0} {1} of {2}', fmt(qty), it.unit || '', it.name || '']);
     } catch (e) {
       if (e.code === 'short') throw userErr(trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info.on), tr(e.info.unit || '')));
       if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
       throw e;
     }
-    await syncNow();
-    return it || {};
+    return Object.assign({}, it, { queued: !!out.queued });
   }
 
   async function undoEntry(entry) {
-    if (entry.kind !== 'issue' && entry.kind !== 'receive') return;
-    await call('mm_undo', { p_log: Number(entry.id) });
-    await syncNow();
+    if (entry.kind !== 'issue' && entry.kind !== 'receive') return {};
+    return send('mm_undo', { p_log: Number(entry.id) }, ['Undo: {0}', entry.itemName || '']);
   }
 
   async function saveItem(id, f) {
@@ -697,20 +1191,18 @@
       if (num(cur.used) !== f.used) parts.push(trf('Used changed from {0} to {1}', fmt(cur.used), fmt(f.used)));
       if (f.reason) parts.push(f.reason.charAt(0).toUpperCase() + f.reason.slice(1));
     }
+    const data = { name: f.name, type: f.type, unit: f.unit, section: f.section, received: f.received, used: id == null ? 0 : f.used, min: f.min, code: f.code };
+    if (id == null) data.newId = newItemId();      // named here, so it can be shown and used before the server has it
     let out;
     try {
-      out = await call('mm_item_save', {
-        p_id: id,
-        p_data: { name: f.name, type: f.type, unit: f.unit, section: f.section, received: f.received, used: id == null ? 0 : f.used, min: f.min, code: f.code },
-        p_move_from: f.moveFrom || null,
-        p_note: parts.join('. ')
-      });
+      out = await send('mm_item_save', { p_id: id, p_data: data, p_move_from: f.moveFrom || null, p_note: parts.join('. ') },
+        [id == null ? 'Add {0}' : 'Change {0}', f.name]);
     } catch (e) {
       if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
       throw e;
     }
-    await syncNow();
-    return out.id;
+    S.lastQueued = !!out.queued;
+    return out.id || id || data.newId;
   }
 
   // QR codes live on the material as plain text in `code`. One code belongs to one material.
@@ -718,26 +1210,25 @@
     const it = S.items.get(id);
     if (it) { it.code = code; schedule(); }
   }
+  function nameOf(id) { const it = S.items.get(id); return it ? it.name || '' : ''; }
   async function clearCode(id) {
-    try { await call('mm_code_set', { p_id: id, p_code: '', p_move_from: null }); }
+    try { await send('mm_code_set', { p_id: id, p_code: '', p_move_from: null }, ['QR code off {0}', nameOf(id)]); }
     catch (e) { if (e.code !== 'gone') throw e; }
     noteCode(id, '');
   }
   async function setCode(id, code, moveFrom) {
     try {
-      await call('mm_code_set', { p_id: id, p_code: code, p_move_from: moveFrom || null });
+      await send('mm_code_set', { p_id: id, p_code: code, p_move_from: moveFrom || null }, ['QR code on {0}', nameOf(id)]);
     } catch (e) {
       if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
       throw e;
     }
     if (moveFrom) noteCode(moveFrom, '');
     noteCode(id, code);
-    syncNow();
   }
 
   async function deleteItem(id) {
-    await call('mm_item_delete', { p_id: id });
-    await syncNow();
+    return send('mm_item_delete', { p_id: id }, ['Delete {0}', nameOf(id)]);
   }
 
   /* ---------- render: inventory ---------- */
@@ -851,17 +1342,17 @@
         type: 'button', class: 'chip-btn', 'data-type': c[0], 'aria-pressed': String((S.type || '') === c[0])
       }, [c[1], el('span', { class: 'c', text: String(c[2]) })])));
       // a separate switch, not a type: what still needs a QR code
-      chipBox.append(el('button', { type: 'button', class: 'chip-btn tagless', 'data-nocode': '1', 'aria-pressed': String(S.noCode) },
-        ['No QR code', el('span', { class: 'c', text: String(untagged) })]));
       chipBox.dataset.sig = chipSig;
     }
     chipBox.hidden = all.length === 0;
 
+    if (S.area && S.section === S.area) sections.add(S.area);
     const sectionNames = Array.from(sections).sort(collator.compare);
     const secOpts = [['', 'All sections']].concat(sectionNames.map(s => [s, trf('Section {0}', s)]));
     if (noSection) secOpts.push(['__none', 'No section']);
     fillSelect($('#f-section'), secOpts, S.section);
     S.section = $('#f-section').value;
+    $('#btn-place').hidden = !(S.canWrite && S.section && S.section !== '__none');
     fillDatalist($('#type-list'), typeNames);
     fillDatalist($('#unit-list'), Array.from(units).sort(collator.compare));
     fillDatalist($('#section-list'), sectionNames);
@@ -941,7 +1432,8 @@
       qty.append((q === 0 ? '' : sign < 0 ? '−' : '+') + fmt(Math.abs(q)), el('span', { class: 'unit', text: e.unit || '' }));
     }
     const undo = el('div', { class: 'l-undo' });
-    if (S.canWrite && (e.kind === 'issue' || e.kind === 'receive')) {
+    if (tempId(e.id)) undo.append(el('span', { class: 'pill s-wait', text: 'Waiting to send' }));
+    else if (S.canWrite && (e.kind === 'issue' || e.kind === 'receive')) {
       undo.append(el('button', { type: 'button', class: 'btn small quiet', 'data-undo': e.id, text: 'Undo' }));
     }
     row.append(
@@ -975,8 +1467,8 @@
     }
     const filtered = words.length > 0 || S.logKind !== '';
     let txt = filtered ? trf('Showing {0} of {1} entries.', fmt(shown.length), fmt(S.log.length)) : trf(S.log.length === 1 ? '{0} entry.' : '{0} entries.', fmt(S.log.length));
-    if (S.log.length >= LOG_LIMIT) txt += trf(' Only the latest {0} are listed.', LOG_LIMIT);
     $('#log-count').textContent = S.logSeen ? txt : '';
+    $('#log-older').hidden = !S.logSeen || !!OLDER.end.log || S.log.length < LOG_LIMIT;
     fillWho();
   }
   // Names offered for "Issued to": the people with accounts, then names typed before.
@@ -1015,12 +1507,23 @@
     $('#req-open-n').textContent = openReqs ? fmt(openReqs) : '';
     $('#req-open-n').hidden = !openReqs;
     $('#req-back').hidden = !reqInside;
-    if (S.me && (canView('requests') || canView('plan'))) fillReqLists();
+    if (S.me && (canView('requests') || canView('plan') || can('recv'))) fillReqLists();
+    $('#btn-recv').hidden = !can('recv');
+    $('#btn-area').hidden = !S.canWrite;
+    renderOut();
     for (const b of document.querySelectorAll('[data-scan]')) b.hidden = !can('inv');
     if (!isAdmin() && (S.users.length || $('#users').firstChild)) { S.users = []; S.usersSeen = false; $('#users').replaceChildren(); }
     if (S.me) {
       if (S.view === 'inventory') renderInventory();
-      else if (S.view === 'activity') renderActivity();
+      else if (S.view === 'activity') {
+        // The Activity tab holds the log, and the deliveries with their paperwork, each for the people allowed to see it.
+        const tab = !can('log') ? 'deliv' : !can('recv') ? 'log' : S.actTab;
+        $('#act-seg').hidden = !(can('log') && can('recv'));
+        for (const b of $('#act-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+        $('#act-log').hidden = tab !== 'log';
+        $('#act-deliv').hidden = tab !== 'deliv';
+        if (tab === 'log') renderActivity(); else renderDeliveries();
+      }
       else if (S.view === 'requests') renderRequests();
       else if (S.view === 'plan') renderPlan();
       else renderSettings();
@@ -1033,8 +1536,9 @@
   const VIEWS = ['inventory', 'requests', 'plan', 'activity', 'settings'];
   function canView(v) {
     if (v === 'inventory') return can('inv');
-    if (v === 'requests' || v === 'plan') return can('req') || can('req_make');
-    if (v === 'activity') return can('log');
+    if (v === 'requests') return can('req') || can('req_make');
+    if (v === 'plan') return can('plan');
+    if (v === 'activity') return can('log') || can('recv');
     return v === 'settings';
   }
   function firstView() { return VIEWS.find(canView) || 'settings'; }
@@ -1043,7 +1547,7 @@
     inventory: '#rows, #type-chips, #found-card, #found-actions, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
     requests: '#reqs, #req-count, #req-tiles .n, #req-unit-list',
     plan: '#plan-weeks, #week-range',
-    activity: '#log, #log-count'
+    activity: '#log, #log-count, #delivs, #deliv-count'
   };
   function wipeView(v) {
     if (!VIEW_BOXES[v]) return;
@@ -1116,7 +1620,7 @@
         date: date, who: clean($('#txn-who').value), ref: clean($('#txn-ref').value), note: clean($('#txn-note').value)
       });
       closeDialog($('#dlg-txn'));
-      toast(trf(T.kind === 'issue' ? 'Issued {0} {1} of {2}.' : 'Received {0} {1} of {2}.', fmt(qty), tr(it.unit || ''), it.name || 'material'));
+      toast(trf(T.kind === 'issue' ? 'Issued {0} {1} of {2}.' : 'Received {0} {1} of {2}.', fmt(qty), tr(it.unit || ''), it.name || 'material'), it.queued);
     } catch (e) {
       showErr(err, explain(e));
     } finally {
@@ -1137,7 +1641,7 @@
     $('#it-name').value = adding ? '' : (it.name || '');
     $('#it-type').value = adding ? (S.type && S.type !== '__none' ? S.type : '') : (it.type || '');
     $('#it-unit').value = adding ? 'UNITS' : (it.unit || '');
-    $('#it-section').value = adding ? '' : (it.section || '');
+    $('#it-section').value = adding ? (S.section && S.section !== '__none' ? S.section : '') : (it.section || '');
     $('#it-min').value = adding || !(num(it.min) > 0) ? '' : String(num(it.min));
     $('#it-received-label').textContent = tr(adding ? 'Quantity on hand now' : 'Quantity received');
     $('#it-received').value = adding ? '' : String(num(it.received));
@@ -1192,7 +1696,7 @@
       const savedId = await saveItem(E.id, f);
       const showLabel = adding && E.made && f.code !== '' && savedId != null;
       closeDialog($('#dlg-item'));
-      toast(trf(adding ? 'Added {0}.' : 'Saved {0}.', f.name));
+      toast(trf(adding ? 'Added {0}.' : 'Saved {0}.', f.name), S.lastQueued);
       if (showLabel) openItem(savedId);     // a code made for a new material: show its label now that it is saved
     } catch (e) {
       showErr(err, explain(e));
@@ -1214,9 +1718,9 @@
     const form = $('#item-form'), it = S.items.get(E.id);
     busy(form, true);
     try {
-      await deleteItem(E.id);
+      const out = await deleteItem(E.id);
       closeDialog($('#dlg-item'));
-      toast(trf('Deleted {0}.', it && it.name ? it.name : tr('the material')));
+      toast(trf('Deleted {0}.', it && it.name ? it.name : tr('the material')), out.queued);
     } catch (e) {
       showErr($('#item-err'), explain(e));
     } finally {
@@ -1446,9 +1950,107 @@
       if (E.id != null) saveCodeNow();
       return;
     }
+    const area = areaOf(code);
+    if (area) { openArea(area); return; }
     const it = itemByCode(code);
     if (it) showFound(it.id); else showUnknown(code);
   }
+
+  /* ---------- QR codes: one for a section of the yard ----------
+     A section's label holds AREA: and the section's name. Scanning it opens the inventory on that section, where
+     what is there is issued, received and added, so a label on every material is not needed. */
+  function areaOf(code) { const m = /^AREA:\s*(\S.*)$/i.exec(String(code || '')); return m ? up(m[1]) : ''; }
+  function openArea(name) {
+    const want = up(name);
+    let sec = want;
+    for (const it of S.items.values()) if (up(it.section) === want) { sec = it.section; break; }
+    closeDialog($('#dlg-scan'));
+    S.q = ''; $('#q').value = ''; S.type = ''; S.status = 'all'; S.noCode = false;
+    S.section = sec; S.area = sec;
+    window.scrollTo(0, 0);
+    setView('inventory', true);
+  }
+  const AR = { label: null };
+  function renderAreaLabel() {
+    const name = up($('#ar-name').value), box = $('#ar-box');
+    AR.label = null;
+    if (!name) { box.hidden = true; return; }
+    askLabelLogo();
+    const site = S.site && typeof S.site.label === 'string' ? S.site.label.toUpperCase() : '';
+    const c = drawLabel('AREA:' + name, trf('SECTION {0}', name), site);
+    if (!c) { box.hidden = true; return; }
+    AR.label = c;
+    $('#ar-img').src = c.toDataURL('image/png');
+    box.hidden = false;
+  }
+  function openAreaLabel() {
+    if (!S.canWrite) return;
+    $('#ar-name').value = S.section && S.section !== '__none' ? S.section : '';
+    renderAreaLabel();
+    openDialog($('#dlg-area'));
+    if ($('#ar-name').value) $('#area-heading').focus(); else $('#ar-name').focus();
+  }
+  // Putting material that is already in the inventory into the section that is open. Only its section changes.
+  const PL = { section: '' };
+  function renderPlaceList() {
+    const words = $('#pl-q').value.trim().toLowerCase().split(/\s+/).filter(Boolean), here = up(PL.section);
+    let arr = Array.from(S.items.values()).filter(it => up(it.section) !== here);
+    if (words.length) {
+      arr = arr.filter(it => {
+        const hay = ((it.name || '') + ' ' + (it.type || '') + ' ' + (it.section || '')).toLowerCase();
+        return words.every(w => hay.includes(w));
+      });
+    }
+    // what has no section yet comes first
+    arr.sort((a, b) => (a.section ? 1 : 0) - (b.section ? 1 : 0) || collator.compare(a.name || '', b.name || ''));
+    const total = arr.length, shown = arr.slice(0, 12), box = $('#pl-list');
+    box.replaceChildren(...shown.map(it => el('button', { type: 'button', class: 'pick-item', 'data-place': it.id }, [
+      el('strong', { text: it.name || 'Unnamed material' }),
+      el('span', { text: [it.type || tr('No type'), it.section ? trf('Section {0}', it.section) : tr('No section'), (fmt(avail(it)) + ' ' + tr(it.unit || '')).trim()].join(' · ') })
+    ])));
+    if (!total) box.append(el('p', { class: 'pick-note', text: 'No materials match that search.' }));
+    else if (total > shown.length) box.append(el('p', { class: 'pick-note', text: trf('Showing {0} of {1}.', shown.length, fmt(total)) }));
+  }
+  function openPlace() {
+    if (!S.canWrite || !S.section || S.section === '__none') return;
+    PL.section = S.section;
+    $('#place-heading').textContent = trf('Put in section {0}', PL.section);
+    $('#pl-q').value = '';
+    showErr($('#pl-err'), '');
+    renderPlaceList();
+    openDialog($('#dlg-place'));
+    $('#place-heading').focus();
+  }
+  $('#btn-place').addEventListener('click', openPlace);
+  $('#pl-q').addEventListener('input', renderPlaceList);
+  $('#pl-list').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-place]');
+    if (!b || b.disabled) return;
+    const it = S.items.get(b.dataset.place);
+    if (!it) return;
+    showErr($('#pl-err'), '');
+    for (const x of $('#pl-list').querySelectorAll('button')) x.disabled = true;
+    try {
+      const out = await send('mm_item_place', { p_id: it.id, p_section: PL.section }, ['Put {0} in section {1}', it.name || '', PL.section]);
+      toast(trf('{0} is in section {1}.', it.name || tr('The material'), PL.section), out.queued);
+    } catch (e) {
+      showErr($('#pl-err'), e.code === 'gone' ? tr('This material was removed from the inventory.') : explain(e));
+    }
+    renderPlaceList();
+  });
+  $('#btn-area').addEventListener('click', openAreaLabel);
+  $('#ar-name').addEventListener('input', renderAreaLabel);
+  $('#area-form').addEventListener('submit', ev => {
+    ev.preventDefault();
+    if (!AR.label || !S.downloads) return;
+    const base = up($('#ar-name').value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'section';
+    AR.label.toBlob(async blob => {
+      if (!blob) { toast('The label could not be made.'); return; }
+      try { await S.downloads.save({ filename: 'qr-section-' + base + '.png', data: blob }); }
+      catch (e) { toast('The label could not be saved from this view.'); }
+    }, 'image/png');
+  });
+
   function showFound(id) {
     const it = S.items.get(id);
     if (!it) { scanReset('That material is no longer in the inventory.'); return; }
@@ -1538,7 +2140,7 @@
     if (!b || b.disabled) return;
     closeDialog($('#dlg-scan'));
     if (b.dataset.found === 'edit') openItem(b.dataset.id);
-    else if (b.dataset.found === 'request') openReq(null, S.items.get(b.dataset.id));
+    else if (b.dataset.found === 'request') openList(S.items.get(b.dataset.id));
     else openTxn(b.dataset.id, b.dataset.found);
   });
   $('#assign-q').addEventListener('input', () => { Q.confirmId = null; renderAssignList(); });
@@ -1574,7 +2176,7 @@
     if (labelLogoAsked) return;
     labelLogoAsked = true;
     const img = new Image();
-    img.onload = () => { labelLogo = img; if ($('#dlg-item').open) renderLabel(); };
+    img.onload = () => { labelLogo = img; if ($('#dlg-item').open) renderLabel(); if ($('#dlg-area').open) renderAreaLabel(); };
     img.src = 'assets/magnum-logo-horizontal-blue.png';
   }
   function qrOf(text) {
@@ -1822,7 +2424,7 @@
       for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
       return (c ^ 0xFFFFFFFF) >>> 0;
     }
-    function zip(files) {
+    function zip(files, type) {
       const now = new Date(), parts = [], central = [];
       const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
       const date = ((Math.max(now.getFullYear(), 1980) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
@@ -1846,7 +2448,7 @@
       const e = new DataView(new ArrayBuffer(22));
       e.setUint32(0, 0x06054B50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
       e.setUint32(12, size, true); e.setUint32(16, offset, true);
-      return new Blob(parts.concat(central, [new Uint8Array(e.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      return new Blob(parts.concat(central, [new Uint8Array(e.buffer)]), { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     }
 
     // normal: the workbook's plain font, which also sets how wide a column unit is. face: the font the styled cells use.
@@ -1958,20 +2560,24 @@
           out += '<rowBreaks count="' + sh.breaks.length + '" manualBreakCount="' + sh.breaks.length + '">' +
             sh.breaks.map(r => '<brk id="' + r + '" max="16383" man="1"/>').join('') + '</rowBreaks>';
         }
-        if (sh.image) out += '<drawing r:id="rId1"/>';
-        if (sh.table) out += '<tableParts count="1"><tablePart r:id="rId' + (sh.image ? 2 : 1) + '"/></tableParts>';
+        if (picsOf(sh).length) out += '<drawing r:id="rId1"/>';
+        if (sh.table) out += '<tableParts count="1"><tablePart r:id="rId' + (picsOf(sh).length ? 2 : 1) + '"/></tableParts>';
         return out + '</worksheet>';
       }
       // A picture set at a cell: r, c, then pixels in from that cell's corner, and its size in pixels.
-      function drawingXml(im) {
-        const size = '<a:ext cx="' + Math.round(im.w * EMU) + '" cy="' + Math.round(im.h * EMU) + '"/>';
+      // A sheet's pictures: the one set as sh.image, and any in sh.images. Each has bytes, and jpeg: true when it is not a PNG.
+      function picsOf(sh) { return (sh.image ? [sh.image] : []).concat(sh.images || []); }
+      function drawingXml(list) {
         return HEAD + '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
-          '<xdr:oneCellAnchor><xdr:from><xdr:col>' + im.c + '</xdr:col><xdr:colOff>' + Math.round(im.dx * EMU) + '</xdr:colOff><xdr:row>' + im.r + '</xdr:row><xdr:rowOff>' + Math.round(im.dy * EMU) + '</xdr:rowOff></xdr:from>' +
-          '<xdr:ext cx="' + Math.round(im.w * EMU) + '" cy="' + Math.round(im.h * EMU) + '"/>' +
-          '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="' + x(im.name) + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
-          '<xdr:blipFill><a:blip xmlns:r="' + REL + '" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
-          '<xdr:spPr><a:xfrm><a:off x="0" y="0"/>' + size + '</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>' +
-          '<xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>';
+          list.map((im, i) => {
+            const size = '<a:ext cx="' + Math.round(im.w * EMU) + '" cy="' + Math.round(im.h * EMU) + '"/>';
+            return '<xdr:oneCellAnchor><xdr:from><xdr:col>' + im.c + '</xdr:col><xdr:colOff>' + Math.round((im.dx || 0) * EMU) + '</xdr:colOff><xdr:row>' + im.r + '</xdr:row><xdr:rowOff>' + Math.round((im.dy || 0) * EMU) + '</xdr:rowOff></xdr:from>' +
+              '<xdr:ext cx="' + Math.round(im.w * EMU) + '" cy="' + Math.round(im.h * EMU) + '"/>' +
+              '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + (i + 2) + '" name="' + x(im.name) + '"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+              '<xdr:blipFill><a:blip xmlns:r="' + REL + '" r:embed="rId' + (i + 1) + '"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+              '<xdr:spPr><a:xfrm><a:off x="0" y="0"/>' + size + '</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>' +
+              '<xdr:clientData/></xdr:oneCellAnchor>';
+          }).join('') + '</xdr:wsDr>';
       }
       // A real Excel table: its header row, its rows, and the columns that work themselves out.
       function tableXml(t, id) {
@@ -1988,18 +2594,25 @@
       function blob() {
         const files = [], add = (name, data) => files.push({ name: name, data: typeof data === 'string' ? enc.encode(data) : data });
         const quoted = sh => "'" + sh.name.replace(/'/g, "''") + "'";
-        let types = '', names = '', pics = 0, tables = 0;
+        let types = '', names = '', pics = 0, draws = 0, tables = 0, png = false, jpeg = false;
         const parts = [];
         sheets.forEach((sh, i) => {
           const mine = [];
           const xml = sheetXml(sh, i);
-          if (sh.image) {
-            pics++;
-            mine.push([REL + '/drawing', '../drawings/drawing' + pics + '.xml']);
-            parts.push(['xl/drawings/drawing' + pics + '.xml', drawingXml(sh.image)],
-              ['xl/drawings/_rels/drawing' + pics + '.xml.rels', rels([[REL + '/image', '../media/image' + pics + '.png']])],
-              ['xl/media/image' + pics + '.png', sh.image.bytes]);
-            types += '<Override PartName="/xl/drawings/drawing' + pics + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
+          const list = picsOf(sh);
+          if (list.length) {
+            draws++;
+            const files = list.map(im => {
+              pics++;
+              if (im.jpeg) jpeg = true; else png = true;
+              const file = 'image' + pics + (im.jpeg ? '.jpeg' : '.png');
+              parts.push(['xl/media/' + file, im.bytes]);
+              return [REL + '/image', '../media/' + file];
+            });
+            mine.push([REL + '/drawing', '../drawings/drawing' + draws + '.xml']);
+            parts.push(['xl/drawings/drawing' + draws + '.xml', drawingXml(list)],
+              ['xl/drawings/_rels/drawing' + draws + '.xml.rels', rels(files)]);
+            types += '<Override PartName="/xl/drawings/drawing' + draws + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
           }
           if (sh.table) {
             tables++;
@@ -2016,7 +2629,7 @@
         });
         add('[Content_Types].xml', HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
           '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
-          (pics ? '<Default Extension="png" ContentType="image/png"/>' : '') +
+          (png ? '<Default Extension="png" ContentType="image/png"/>' : '') + (jpeg ? '<Default Extension="jpeg" ContentType="image/jpeg"/>' : '') +
           '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
           '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
           '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>' + types + '</Types>');
@@ -2042,7 +2655,7 @@
       }
       return { style: style, dxf: dxf, colDxf: colDxf, sheet: sheet, blob: blob };
     }
-    return { book: book, serial: serial };
+    return { book: book, serial: serial, zip: zip, text: s => enc.encode(s) };
   })();
 
   function jobCode() { return S.site && typeof S.site.job === 'string' ? clean(S.site.job).toUpperCase() : ''; }
@@ -2254,6 +2867,212 @@
     }
     saveFile('material-activity-' + today() + '.csv', toCsv(rows));
   });
+  /* ---------- deliveries as an Excel file, with the pictures ---------- */
+
+  const PIC_CAP = 250;      // pictures in one file: more than this is too much for a phone to put together
+  function dayStart(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() : NaN;
+  }
+  // A picture's bytes and size: from this phone if it is still waiting here, or from the server.
+  async function photoBytes(id) {
+    if (STORE) {
+      try { const p = await STORE.pixGet(id); if (p) return { bytes: new Uint8Array(p.buf), w: num(p.w), h: num(p.h) }; } catch (e) { /* read from the server */ }
+    }
+    const out = await call('mm_photo_get', { p_id: id });
+    return { bytes: bytesOf(out.b64), w: num(out.w), h: num(out.h) };
+  }
+  // Every delivery received from one day through another: the server's, with what is still waiting on this phone.
+  async function deliveriesBetween(from, to) {
+    const a = dayStart(from), b = dayStart(addDays(to, 1)), by = new Map();
+    try {
+      for (let off = 0; off < 20000;) {
+        const out = await call('mm_range', { p_what: 'deliveries', p_before: b, p_from: a, p_limit: 200, p_offset: off });
+        const rows = Array.isArray(out.rows) ? out.rows : [];
+        for (const d of rows) by.set(d.id, d);
+        off += rows.length;
+        if (!out.more || !rows.length) break;
+      }
+    } catch (e) {
+      // With no service the file is made from what the phone holds, when the dates are inside that.
+      if (e.code !== 'unavailable' || a < Date.now() - (OLD_DELIV_DAYS - 1) * 864e5) throw e;
+    }
+    for (const d of S.deliveries.values()) if (num(d.at) >= a && num(d.at) < b) by.set(d.id, d);
+    return Array.from(by.values()).sort((x, y) => num(x.at) - num(y.at));
+  }
+  // pics: for each delivery id, its pictures as { bytes, w, h }.
+  function deliveriesBook(list, pics, from, to) {
+    const GRAY = 'D9D9D9';
+    const B = XL.book({ name: 'Calibri', sz: 11 }, { name: 'Calibri', sz: 11 });
+    const st = {
+      title: B.style({ font: { b: 1, sz: 14 } }),
+      head: B.style({ font: { b: 1 }, fill: GRAY, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
+      text: B.style({ border: 'lrtb', v: 'center' }),
+      wrap: B.style({ border: 'lrtb', v: 'center', wrap: 1 }),
+      when: B.style({ border: 'lrtb', fmt: 'mm/dd/yyyy h:mm AM/PM', h: 'center', v: 'center' }),
+      whole: B.style({ border: 'lrtb', fmt: 3, h: 'right', v: 'center' }),
+      two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' }),
+      cap: B.style({ font: { b: 1 }, fill: GRAY, border: 'lrtb', v: 'center' }),
+      capWhen: B.style({ font: { b: 1 }, fill: GRAY, border: 'lrtb', fmt: 'mm/dd/yyyy h:mm AM/PM', h: 'left', v: 'center' })
+    };
+    const stamp = ms => { const d = new Date(ms); return XL.serial(isoOf(ms)) + (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400; };
+    const job = jobCode();
+    const HEADS = ['RECEIVED', 'VENDOR', 'PO', 'SIGNED BY', 'MATERIAL', 'QUANTITY', 'UNIT', 'REQUESTED BY', 'LOGGED BY', 'NOTES', 'PICTURES'];
+    const sh = B.sheet('Deliveries');
+    sh.cols = [21, 24, 14, 20, 44, 11, 10, 20, 20, 36, 10];
+    sh.row(0, 21); sh.set(0, 0, (job ? job + ' ' : '') + 'Deliveries ' + usDay(from) + ' to ' + usDay(to), st.title);
+    const H = 2;
+    sh.row(H, 30);
+    HEADS.forEach((h, c) => sh.set(H, c, h, st.head));
+    let r = H + 1;
+    for (const d of list) {
+      const lines = (d.lines || []).length ? d.lines : [null];
+      for (const l of lines) {
+        const q = l && l.requestId ? S.requests.get(l.requestId) : null;
+        sh.set(r, 0, stamp(d.at), st.when);
+        sh.set(r, 1, d.vendor || '', st.text);
+        sh.set(r, 2, d.po || '', st.text);
+        sh.set(r, 3, d.signedBy || '', st.text);
+        sh.set(r, 4, l ? l.name || '' : '', st.text);
+        sh.set(r, 5, l ? num(l.qty) : null, l ? wholeOr2(l.qty, st.whole, st.two) : st.whole);
+        sh.set(r, 6, l ? l.unit || '' : '', st.text);
+        sh.set(r, 7, q ? q.byName || '' : '', st.text);
+        sh.set(r, 8, d.byName || '', st.text);
+        sh.set(r, 9, d.note || '', st.wrap);
+        sh.set(r, 10, (pics.get(d.id) || []).length || null, st.whole);
+        r++;
+      }
+    }
+    sh.filter = [H, 0, r - 1, 10];
+    sh.freeze = [H + 1, 1];
+    sh.landscape = true; sh.fitWidth = true; sh.titles = [H, H];
+
+    if (Array.from(pics.values()).some(a => a.length)) {
+      const ps = B.sheet('Pictures');
+      ps.cols = [21, 24, 14, 20, 12];
+      ps.row(0, 22);
+      ['RECEIVED', 'VENDOR', 'PO', 'SIGNED BY', 'PICTURE'].forEach((h, c) => ps.set(0, c, h, st.head));
+      ps.images = [];
+      const ROW = 20;      // a plain row on screen
+      let p = 1;
+      for (const d of list) {
+        const mine = pics.get(d.id) || [];
+        mine.forEach((im, i) => {
+          if (p > 1) ps.breaks.push(p);
+          ps.row(p, 18);
+          ps.set(p, 0, stamp(d.at), st.capWhen); ps.set(p, 1, d.vendor || '', st.cap); ps.set(p, 2, d.po || '', st.cap); ps.set(p, 3, d.signedBy || '', st.cap);
+          ps.set(p, 4, (i + 1) + ' / ' + mine.length, st.cap);
+          const k = Math.min(1, 620 / Math.max(im.w, 1), 800 / Math.max(im.h, 1)), w = Math.max(1, Math.round(im.w * k)), h = Math.max(1, Math.round(im.h * k));
+          ps.images.push({ bytes: im.bytes, jpeg: true, name: 'Picture ' + (ps.images.length + 1), r: p + 1, c: 0, w: w, h: h, dx: 2, dy: 4 });
+          p += 2 + Math.ceil((h + 8) / ROW);
+        });
+      }
+      ps.freeze = [1, 0];
+      ps.fitWidth = true; ps.titles = [0, 0];
+    }
+    return B;
+  }
+  function openDelivExport() {
+    if (!can('recv')) return;
+    $('#dx-from').value = addDays(today(), -29);
+    $('#dx-to').value = today();
+    $('#dx-pics').checked = true;
+    $('#dx-state').textContent = '';
+    showErr($('#dx-err'), '');
+    busy($('#dx-form'), false);
+    openDialog($('#dlg-dx'));
+    $('#dx-heading').focus();
+  }
+  $('#exp-deliveries').addEventListener('click', openDelivExport);
+  $('#deliv-export').addEventListener('click', openDelivExport);
+  $('#dx-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#dx-err'), state = $('#dx-state');
+    const from = $('#dx-from').value, to = $('#dx-to').value, day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!day.test(from) || !day.test(to) || from > to) { showErr(err, 'Pick the first and the last day.'); return; }
+    showErr(err, '');
+    busy(form, true);
+    const mine = S.token;
+    try {
+      const list = await deliveriesBetween(from, to);
+      if (S.token !== mine) return;
+      if (!list.length) { showErr(err, 'No deliveries in those dates.'); return; }
+      const pics = new Map();
+      if ($('#dx-pics').checked) {
+        const want = [];
+        for (const d of list) for (const pid of picsOfDeliv(d)) want.push([d.id, pid]);
+        if (want.length > PIC_CAP) { showErr(err, trf('{0} pictures are too many for one file. Pick fewer days.', fmt(want.length))); return; }
+        let n = 0;
+        for (const w of want) {
+          state.textContent = trf('Picture {0} of {1}', fmt(++n), fmt(want.length));
+          const im = await photoBytes(w[1]);
+          if (S.token !== mine) return;
+          if (!(im.w > 0 && im.h > 0)) continue;
+          if (pics.has(w[0])) pics.get(w[0]).push(im); else pics.set(w[0], [im]);
+        }
+      }
+      await S.downloads.save({ filename: fileName('Deliveries'), data: deliveriesBook(list, pics, from, to).blob() });
+      closeDialog($('#dlg-dx'));
+    } catch (e) {
+      showErr(err, e && e.code ? explain(e) : 'The file could not be saved from this view.');
+    } finally {
+      state.textContent = '';
+      busy(form, false);
+    }
+  });
+
+  /* ---------- backup (admin): everything the app holds, as files on this computer ---------- */
+
+  const BACKUP_TABLES = ['state', 'members', 'items', 'log', 'lists', 'requests', 'deliveries', 'delivery_lines', 'photos', 'plan', 'plan_lines', 'catalog'];
+  $('#btn-backup').addEventListener('click', async ev => {
+    const btn = ev.currentTarget, state = $('#backup-state');
+    if (btn.disabled || !isAdmin()) return;
+    btn.disabled = true;
+    const mine = S.token;
+    const base = clean((jobCode() + ' Material Backup ' + usDay(today()).replace(/\//g, '-')).replace(/[\\/:*?"<>|]/g, ' '));
+    try {
+      const files = [];
+      let photos = [];
+      for (const t of BACKUP_TABLES) {
+        const rows = [];
+        for (let off = 0; off < 2e6;) {
+          state.textContent = trf('Reading {0}', t + (off ? ' ' + fmt(off) : ''));
+          const out = await call('mm_backup', { p_table: t, p_offset: off });
+          if (S.token !== mine) return;
+          const got = Array.isArray(out.rows) ? out.rows : [];
+          for (const row of got) rows.push(row);
+          off += got.length;
+          if (!out.more || !got.length) break;
+        }
+        files.push({ name: 'data/' + t + '.json', data: XL.text(JSON.stringify(rows)) });
+        if (t === 'photos') photos = rows;
+      }
+      await S.downloads.save({ filename: base + '.zip', data: XL.zip(files, 'application/zip') });
+      // The pictures follow, in files of about 100 MB.
+      let part = [], size = 0, n = 0, k = 1;
+      const savePart = async () => {
+        if (!part.length) return;
+        await S.downloads.save({ filename: base + ' pictures ' + k + '.zip', data: XL.zip(part, 'application/zip') });
+        k++; part = []; size = 0;
+      };
+      for (const p of photos) {
+        state.textContent = trf('Picture {0} of {1}', fmt(++n), fmt(photos.length));
+        const out = await call('mm_photo_get', { p_id: p.id });
+        if (S.token !== mine) return;
+        const bytes = bytesOf(out.b64);
+        part.push({ name: 'pictures/' + p.delivery_id + '/' + String(num(p.pos) + 1).padStart(2, '0') + '-' + p.id + '.jpg', data: bytes });
+        size += bytes.length;
+        if (size > 100e6) await savePart();
+      }
+      await savePart();
+      state.textContent = trf('Saved {0}', fmtStamp(Date.now()));
+    } catch (e) {
+      state.textContent = tr(e && e.code ? explain(e) : 'The file could not be saved from this view.');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   /* ---------- sign in ---------- */
 
   const GATE = { mode: 'wait', msg: '' };
@@ -2286,6 +3105,9 @@
     S.db = true;
     S.canWrite = can('inv_edit');
     resetData();
+    OUT.ops = []; OUT.loaded = false;
+    keepSession();
+    refreshOut();
     hideGate();
     $('#gate-user').value = '';
     $('#gate-name').value = '';
@@ -2296,25 +3118,41 @@
     syncNow();
     poll();
   }
+  // The sign-in is also kept where the background sender can read it, and the phone is asked not to clear the app's storage.
+  function keepSession() {
+    if (!STORE) return;
+    if (S.token && S.me) STORE.set('session', { token: S.token, uid: S.me.id }).catch(() => {});
+    else STORE.del('session').catch(() => {});
+    try { if (S.token && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* the phone decides */ }
+  }
   function signedOut(msg) {
     S.token = ''; keep(TOKEN_KEY, ''); keep(ME_KEY, '');
     S.me = null; S.db = null; S.canWrite = false;
     S.names = {};
+    // What the server sent is wiped from the phone. Changes still waiting to be sent stay, and go out when this person signs in again.
+    clearTimeout(OUT.timer);
+    OUT.ops = []; OUT.loaded = false; OUT.signout = false; OUT.confirm = '';
+    if (STORE) { STORE.del('session').catch(() => {}); STORE.recClearAll().catch(() => {}); }
     resetData();
     stopLive();
     for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
+    forgetPhotos();
+    for (const p of RV.pics) URL.revokeObjectURL(p.url);
+    RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; LM.lines = []; LM.id = ''; DV.id = ''; DV.run++;
+    $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #plan-weeks, #users, #type-chips, #found-card, #found-actions, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #type-chips, #found-card, #found-actions, #ls-lines, #rv-lines, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
-    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n')) n.textContent = '';
+    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #deliv-count, #fill-item, #fill-have, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
     delete $('#site-input').dataset.sig;
     delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
     S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.planOpen.clear(); S.usersErr = '';
-    $('#q').value = ''; $('#log-q').value = '';
-    $('#btn-add').hidden = true; $('#btn-request').hidden = true;
+    S.actTab = 'log'; S.dvQ = ''; S.area = ''; S.dvOpen.clear();
+    $('#q').value = ''; $('#log-q').value = ''; $('#dv-q').value = '';
+    $('#btn-add').hidden = true; $('#btn-request').hidden = true; $('#btn-recv').hidden = true; $('#out-chip').hidden = true;
     for (const o of Array.from($('#f-section').options).slice(1)) o.remove();
     showGate('signin', msg || '');
     schedule();
@@ -2327,6 +3165,9 @@
       S.token = t; S.db = true;
       try { S.me = JSON.parse(kept(ME_KEY) || 'null'); } catch (e) { S.me = null; }
       S.canWrite = can('inv_edit');
+      keepSession();
+      // What the phone kept from last time shows at once. The load from the server then brings only what changed.
+      try { await loadCache(); } catch (e) { /* a full load follows */ }
       poll();
       schedule();
       await syncNow();
@@ -2376,76 +3217,88 @@
   const RSTAT = {
     open: { label: 'Not ordered', cls: 's-open' },
     ordered: { label: 'Ordered', cls: 's-ordered' },
-    received: { label: 'Received', cls: 's-received' }
+    received: { label: 'Received', cls: 's-received' },
+    filled: { label: 'From the yard', cls: 's-received' },
+    cancelled: { label: 'Cut', cls: 's-off' }
   };
-  // The open request dialog (null id = new). "again" is set once the person has been told the same thing is already
-  // asked for or on order, so the next press of Send goes ahead.
-  const R = { id: null, kind: 'material', again: false, dup: null };
+  const R = { id: null, kind: 'material' };      // the open "edit line" dialog
+  function isLive(r) { return r.status === 'open' || r.status === 'ordered'; }
+  function amount(q) { return fmt(q.qty) + (q.unit ? ' ' + q.unit : ''); }
   // Two requests are for the same thing when they are tied to the same yard material or carry the same name.
   function sameThing(a, b) {
     if ((a.kind === 'equipment') !== (b.kind === 'equipment')) return false;
     return (!!a.itemId && a.itemId === b.itemId) || (!!up(a.name) && up(a.name) === up(b.name));
   }
-  // A request that is waiting while the same thing is already on order, or was asked for earlier and still waits.
-  function isRepeat(r) {
-    if (r.status !== 'open') return false;
-    for (const x of S.requests.values()) {
-      if (x.id === r.id || !sameThing(x, r)) continue;
-      if (x.status === 'ordered') return true;
-      if (x.status === 'open' && (num(x.at) < num(r.at) || (num(x.at) === num(r.at) && num(x.id) < num(r.id)))) return true;
-    }
-    return false;
+  // What a line is found under: its yard material, and its name.
+  function thingKeys(r) {
+    const eq = r.kind === 'equipment', keys = [], n = up(r.name);
+    if (!eq && r.itemId) keys.push('i|' + r.itemId);
+    if (n) keys.push((eq ? 'e|' : 'n|') + n);
+    return keys;
   }
-  function reqAgain(on) {
-    R.again = !!on;
-    if (!on) R.dup = null;
-    $('#req-save').textContent = tr(R.id != null ? 'Save' : R.again ? 'Send anyway' : 'Send request');
+  // Every line still waiting or on order that this person can see, by what it is for. Built once for each change of the data.
+  const TWINS = { gen: -1, by: new Map() };
+  function sameLive(x, exceptId) {
+    if (TWINS.gen !== S.gen) {
+      const by = new Map();
+      for (const r of S.requests.values()) {
+        if (!isLive(r)) continue;
+        for (const k of thingKeys(r)) { const a = by.get(k); if (a) a.push(r); else by.set(k, [r]); }
+      }
+      TWINS.gen = S.gen; TWINS.by = by;
+    }
+    const out = new Map();
+    for (const k of thingKeys(x)) for (const r of TWINS.by.get(k) || []) if (r.id !== exceptId) out.set(r.id, r);
+    return Array.from(out.values());
+  }
+  // In words: what is already waiting or on order for the same thing.
+  function sameText(list) {
+    const on = list.filter(x => x.status === 'ordered'), ask = list.filter(x => x.status === 'open'), parts = [];
+    if (on.length) parts.push(trf('Already ordered: {0}', on.map(x => amount(x) + (x.po ? ' (' + trf('PO {0}', x.po) + ')' : '')).join(', ')));
+    if (ask.length) parts.push(trf('Already requested: {0}', ask.map(x => amount(x) + (x.byName ? ' ' + trf('by {0}', x.byName) : '')).join(', ')));
+    return parts.join(' · ');
   }
 
-  /* The draft email. With no mail service set up, the page writes the email about a request and the person's own
-     mail app sends it: a mailto link addressed to the list. Written in English, like the exports. */
+  /* The draft email. With no mail service set up, the page writes the email about a material list and the person's
+     own mail app sends it: a mailto link addressed to the list. Written in English, like the exports. */
   function draftTo() { return Array.isArray(S.mailTo) ? S.mailTo.filter(a => typeof a === 'string' && a) : []; }
   function plainDay(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
     if (!m) return '';
     return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + m[2] + '/' + m[3] + '/' + m[1];
   }
-  // The same thing already on order, or asked for earlier and still waiting, as far as this person can see.
-  function earlierSame(r) {
-    let hit = null;
-    for (const x of S.requests.values()) {
-      if (x.id === r.id || !sameThing(x, r)) continue;
-      if (x.status === 'ordered') return x;
-      if (x.status === 'open' && !hit && (r.id == null || num(x.id) < num(r.id))) hit = x;
-    }
-    return hit;
-  }
-  function draftLink(r, known) {
+  // list: { needed, note, byName }, lines: [{ kind, name, qty, unit, itemId, id }]
+  function draftLink(list, lines) {
     const to = draftTo();
-    if (!to.length || !r) return '';
-    const amount = q => fmt(q.qty) + (q.unit ? ' ' + q.unit : '');
-    const it = r.kind === 'equipment' || !can('inv') ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
-    const d = known || earlierSame(r);
+    if (!to.length || !list || !lines.length) return '';
     const job = S.site && typeof S.site.job === 'string' ? S.site.job : '';
-    const lines = [
-      (r.name || '') + (r.kind === 'equipment' ? ' (equipment)' : ''),
-      'Quantity: ' + amount(r),
-      'Needed by: ' + plainDay(r.needed),
-      'Requested by: ' + (r.byName || '')
-    ];
-    if (r.note) lines.push('Notes: ' + r.note);
-    if (it) lines.push('In the yard: ' + fmt(avail(it)) + (it.unit ? ' ' + it.unit : ''));
-    if (d) {
-      lines.push(d.status === 'ordered'
-        ? 'Already ordered: ' + amount(d) + (d.po ? ', PO ' + d.po : '')
-        : 'Already requested: ' + amount(d) + (d.byName ? ' by ' + d.byName : '') + ', not ordered yet');
+    const head = ['Needed by: ' + plainDay(list.needed), 'Requested by: ' + (list.byName || '')];
+    if (list.note) head.push('Notes: ' + list.note);
+    head.push('');
+    const body = [];
+    let left = 1500, more = 0;      // a mail link only carries so much: a long list ends with how many more there are
+    for (const r of lines) {
+      const it = r.kind === 'equipment' || !can('inv') ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
+      const same = sameLive(r, r.id || null).filter(x => !tempId(x.id) || x.listId !== list.id);
+      const on = same.filter(x => x.status === 'ordered'), ask = same.filter(x => x.status === 'open');
+      let s = '- ' + amount(r) + '  ' + (r.name || '') + (r.kind === 'equipment' ? ' (equipment)' : '');
+      const extra = [];
+      if (it) extra.push('in the yard: ' + fmt(avail(it)) + (it.unit ? ' ' + it.unit : ''));
+      if (on.length) extra.push('already ordered: ' + on.map(amount).join(', '));
+      if (ask.length) extra.push('already requested: ' + ask.map(x => amount(x) + (x.byName ? ' by ' + x.byName : '')).join(', '));
+      if (extra.length) s += '  [' + extra.join('; ') + ']';
+      if (left - s.length < 0) { more++; continue; }
+      left -= s.length;
+      body.push(s);
     }
+    if (more) body.push('... and ' + more + ' more');
     const link = appLink();
-    if (link) lines.push('', 'Open requests: ' + link + '#requests');
-    const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(r.needed || '');
-    const subject = (job ? job + ' ' : '') + 'request: ' + amount(r) + ' ' + (r.name || '') + (m ? ', needed ' + m[1] + '/' + m[2] : '');
+    if (link) body.push('', 'Open requests: ' + link + '#requests');
+    const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(list.needed || '');
+    const what = lines.length === 1 ? amount(lines[0]) + ' ' + (lines[0].name || '') : lines.length + ' lines';
+    const subject = (job ? job + ' ' : '') + 'material request: ' + what + (m ? ', needed ' + m[1] + '/' + m[2] : '');
     return 'mailto:' + to.map(a => encodeURIComponent(a).replace(/%40/g, '@')).join(',')
-      + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(lines.join('\r\n'));
+      + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(head.concat(body).join('\r\n'));
   }
   // Hands the link to the phone or computer, which opens its mail app on a new message.
   function openDraft(href) {
@@ -2457,7 +3310,7 @@
     a.click();
     a.remove();
   }
-  const O = { id: null };     // open "mark ordered" dialog
+  const O = { ids: [] };     // the open "mark ordered" dialog
   function addDays(iso, n) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
     return isoOf(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n).getTime());
@@ -2471,7 +3324,7 @@
   function itemByName(name) {
     const n = up(name);
     if (!n) return null;
-    const key = S.rev + '|' + S.items.size;
+    const key = S.gen + '|' + S.items.size;
     if (NAMES.key !== key) {
       NAMES.ids = new Map();
       for (const it of S.items.values()) { const k = up(it.name); if (k && !NAMES.ids.has(k)) NAMES.ids.set(k, it.id); }
@@ -2613,7 +3466,7 @@
   }
   // Every name a material box can offer: from 0 is the yard, 1 the takeoff, 2 the common list. A name is listed once.
   function findRows() {
-    const key = S.rev + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
+    const key = S.gen + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
     if (FIND.key === key) return FIND.rows;
     const seen = new Set(), rows = [];
     if (can('inv')) {
@@ -2803,6 +3656,8 @@
   }
   const PICKERS = [
     attachPicker($('#rq-name'), { on: () => R.kind !== 'equipment', next: '#rq-qty' }),
+    attachPicker($('#ls-name'), { on: () => LM.kind !== 'equipment', next: '#ls-qty' }),
+    attachPicker($('#rv-name'), { on: () => RV.kind !== 'equipment', next: '#rv-qty' }),
     attachPicker($('#ln-name'), { on: () => L.kind !== 'equipment', next: '#ln-qty' }),
     attachPicker($('#ln-item'), { which: 'yard', on: () => can('inv') }),
     attachPicker($('#it-name'), { which: 'new', on: () => E.id == null, next: '#it-type' })
@@ -2812,7 +3667,7 @@
   // The units a request can be counted in: the ones the yard and the takeoff already use.
   const REQ_LISTS = { key: '' };
   function fillReqLists() {
-    const key = S.rev + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
+    const key = S.gen + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
     if (REQ_LISTS.key === key && $('#req-unit-list').firstChild) return;
     REQ_LISTS.key = key;
     const units = new Set();
@@ -2822,121 +3677,251 @@
   function reqBtn(act, id, text, cls) {
     return el('button', { type: 'button', class: 'btn small' + (cls ? ' ' + cls : ''), 'data-req': act, 'data-id': id, text: text });
   }
-  function reqEl(r, dated) {
-    const st = RSTAT[r.status] || RSTAT.open;
+  // One line. o.dated: say when it is needed. o.by: say who asked (a list's heading already does).
+  function reqEl(r, o) {
+    const st = RSTAT[r.status] || RSTAT.open, unit = r.unit ? ' ' + tr(r.unit) : '';
     // Asked for before it was in the yard list: found by name once it is. Equipment is not counted in the yard.
     const it = r.kind === 'equipment' ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
     const row = el('div', { class: 'req', role: 'listitem', 'data-status': r.status });
     const main = el('div', { class: 'req-main' }, el('strong', { text: r.name || '' }));
     const line = [];
-    if (dated) line.push(trf('Needed {0}', fmtDay(r.needed)));
-    line.push(trf('Requested by {0}', r.byName || ''));
-    line.push(fmtDay(isoOf(r.at)));
-    main.append(el('span', { text: line.join(' · ') }));
+    if (o.dated) line.push(trf('Needed {0}', fmtDay(r.needed)));
+    if (o.by) { line.push(trf('Requested by {0}', r.byName || '')); line.push(fmtDay(isoOf(r.at))); }
+    if (line.length) main.append(el('span', { text: line.join(' · ') }));
     if (r.note) main.append(el('span', { text: r.note }));
     const ord = [];
-    if (r.status !== 'open' && r.po) ord.push(trf('PO {0}', r.po));
+    if ((r.status === 'ordered' || r.status === 'received') && r.po) ord.push(trf('PO {0}', r.po));
     if (r.status === 'ordered' && r.eta) ord.push(trf('Expected {0}', fmtDay(r.eta)));
+    if (r.status === 'ordered' && num(r.got) > 0) ord.push(trf('{0} of {1} received', fmt(r.got), fmt(r.qty)));
     if (ord.length) main.append(el('span', { text: ord.join(' · ') }));
-    if (it && r.status !== 'received') main.append(el('span', { text: trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim() }));
+    if (r.asked != null && num(r.asked) !== num(r.qty)) {
+      main.append(el('span', { text: [trf('Asked for {0}', fmt(r.asked) + unit), r.status !== 'cancelled' ? r.why : ''].filter(Boolean).join(' · ') }));
+    }
+    if (r.status === 'cancelled') main.append(el('span', { text: [r.statusBy ? trf('Cut by {0}', r.statusBy) : '', r.why].filter(Boolean).join(' · ') }));
+    if (r.status === 'filled' && r.statusBy) main.append(el('span', { text: trf('Handed out by {0}', r.statusBy) }));
+    if (it && isLive(r)) main.append(el('span', { text: trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim() }));
+    // What else is waiting or on order for the same thing, as far as this person can see.
+    const same = r.status === 'open' ? sameLive(r, r.id) : [];
+    if (same.length) main.append(el('span', { class: 'req-same', text: sameText(same) }));
     row.append(main, el('div', { class: 'req-side' }, [
       el('div', { class: 'req-qty num' }, [fmt(r.qty), el('span', { class: 'unit', text: r.unit || '' })]),
       el('span', { class: 'pill ' + st.cls, text: st.label }),
-      isRepeat(r) ? el('span', { class: 'pill out', text: 'Duplicate' }) : null
+      same.some(x => x.status === 'ordered') ? el('span', { class: 'pill out', text: 'On order' }) : same.length ? el('span', { class: 'pill out', text: 'Also asked' }) : null,
+      r.wait ? el('span', { class: 'pill s-wait', text: 'Waiting to send' }) : null
     ]));
+    if (tempId(r.id)) return row;       // nothing can be done to it until the server has it
+    const manage = can('req_manage'), mine = !!S.me && r.by === S.me.id;
     if (S.reqConfirm === r.id) {
-      row.append(el('div', { class: 'confirm' }, [
-        el('p', { text: 'Cancel this request?' }),
-        el('button', { type: 'button', class: 'btn danger', 'data-req': 'cancel-yes', 'data-id': r.id, text: 'Cancel request' }),
-        el('button', { type: 'button', class: 'btn', 'data-req': 'cancel-no', 'data-id': r.id, text: 'Keep it' })
-      ]));
+      const box = el('div', { class: 'confirm' }, [el('p', { text: manage ? 'Cut this line?' : 'Take this off the list?' })]);
+      if (manage) box.append(el('input', { type: 'text', class: 'cut-why', maxlength: '200', 'aria-label': 'Reason', placeholder: tr('Reason'), autocomplete: 'off' }));
+      box.append(
+        el('button', { type: 'button', class: 'btn danger', 'data-req': 'cut-yes', 'data-id': r.id, text: manage ? 'Cut' : 'Take off' }),
+        el('button', { type: 'button', class: 'btn', 'data-req': 'cut-no', 'data-id': r.id, text: 'Keep it' }));
+      row.append(box);
       return row;
     }
     const act = el('div', { class: 'req-act' });
-    const manage = can('req_manage'), mine = !!S.me && r.by === S.me.id;
     if (manage) {
-      if (r.status === 'open') act.append(reqBtn('order', r.id, 'Mark ordered', 'issue'), reqBtn('received', r.id, 'Mark received'));
-      else if (r.status === 'ordered') act.append(reqBtn('received', r.id, 'Mark received', 'issue'), reqBtn('open', r.id, 'Not ordered'));
-      else act.append(reqBtn('open', r.id, 'Reopen'));
+      if (r.status === 'open') {
+        act.append(reqBtn('order', r.id, 'Order', 'issue'));
+        if (it && avail(it) > 0 && can('inv_edit')) act.append(reqBtn('fill', r.id, 'From the yard', 'issue'));
+        act.append(reqBtn('edit', r.id, 'Change', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
+      } else if (r.status === 'ordered') {
+        act.append(reqBtn('received', r.id, 'Mark received', 'issue'), reqBtn('reopen', r.id, 'Not ordered', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
+      } else if (r.status !== 'filled') {
+        act.append(reqBtn('reopen', r.id, 'Reopen', 'quiet'));
+      }
+    } else if (mine && can('req_make') && r.status === 'open') {
+      act.append(reqBtn('edit', r.id, 'Edit', 'quiet'), reqBtn('cut', r.id, 'Take off', 'quiet'));
     }
-    if (r.status === 'open' && (manage || (mine && can('req_make')))) {
-      act.append(reqBtn('edit', r.id, 'Edit', 'quiet'), reqBtn('cancel', r.id, 'Cancel request', 'quiet'));
-    }
-    // The person's own waiting request can be emailed to the list again, as a draft in their mail app.
-    const draft = r.status === 'open' && mine ? draftLink(r) : '';
-    if (draft) act.append(el('a', { class: 'btn small quiet', href: draft, text: 'Email' }));
     row.append(act);
     return row;
   }
-  // The look-ahead runs Monday to Saturday, two weeks at a time. From Thursday on it opens on the week ahead.
-  const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  function dateOf(iso) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  }
-  function mondayOf(iso) { return addDays(iso, -((dateOf(iso).getDay() + 6) % 7)); }
-  function weekStart() {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(S.reqWeek)) return S.reqWeek;
-    const t = today(), d = (dateOf(t).getDay() + 6) % 7;     // 0 = Monday
-    return addDays(mondayOf(t), d >= 3 ? 7 : 0);
-  }
-  function shortDay(iso) { const d = dateOf(iso); return d.toLocaleDateString(locale(), { weekday: 'short' }) + ' ' + d.getDate(); }
-  function canPlan() { return can('req_make') || can('req_manage'); }
-  function crewOf(week) {
-    const p = S.plan.get(week), c = p && Array.isArray(p.crew) ? p.crew : [];
-    return DAY_NAMES.map((n, i) => (typeof c[i] === 'string' ? c[i] : ''));
-  }
   function byNeeded(a, b) { return (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at); }
+  // How the lines are grouped: by list (as they were sent), by material (what to buy), or by the date they are needed.
+  function reqGroup() {
+    if (S.reqGroup) return S.reqGroup;
+    const k = kept('mm-req-group');
+    return k === 'date' || k === 'material' ? k : 'list';
+  }
+  // The amounts in a set of lines, added up unit by unit.
+  function sumOf(lines) {
+    const by = new Map();
+    for (const r of lines) by.set(r.unit || '', round4((by.get(r.unit || '') || 0) + num(r.qty)));
+    return Array.from(by, e => fmt(e[1]) + (e[0] ? ' ' + tr(e[0]) : '')).join(' + ');
+  }
+  function listHead(l, rows) {
+    const mine = !!S.me && l.by === S.me.id, open = rows.filter(r => r.status === 'open');
+    const bits = [trf('Needed {0}', fmtLongDay(l.needed)), trf('Sent {0}', fmtStamp(l.at)), trf(rows.length === 1 ? '{0} line' : '{0} lines', fmt(rows.length))];
+    const head = el('div', { class: 'req-list', role: 'listitem' }, [
+      el('div', { class: 'req-main' }, [el('strong', { text: l.byName || '' }), el('span', { text: bits.join(' · ') }), l.note ? el('span', { text: l.note }) : null])
+    ]);
+    const side = el('div', { class: 'req-act' });
+    if (l.wait) side.append(el('span', { class: 'pill s-wait', text: 'Waiting to send' }));
+    // The person's own list can be emailed again while lines still wait, as a draft in their mail app.
+    const draft = mine && open.length ? draftLink(l, open) : '';
+    if (draft) side.append(el('a', { class: 'btn small quiet', href: draft, text: 'Email' }));
+    head.append(side);
+    return head;
+  }
   function renderRequests() {
-    const t = today(), end = addDays(t, 13);
+    const t = today(), end = addDays(t, 13), group = reqGroup();
     const all = Array.from(S.requests.values());
-    // Next 2 weeks: everything needed from today through 13 days out, plus anything overdue that has not come in.
-    const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || r.status !== 'received'));
-    const counts = { all: ranged.length, open: 0, ordered: 0, received: 0 };
-    for (const r of ranged) if (counts[r.status] != null) counts[r.status]++;
+    // Next 2 weeks: everything needed from today through 13 days out, plus anything overdue that is still waiting or on order.
+    const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || isLive(r)));
+    const counts = { all: 0, open: 0, ordered: 0, received: 0 };
+    for (const r of ranged) {
+      if (r.status === 'cancelled') continue;
+      counts.all++;
+      if (isLive(r)) counts[r.status]++; else counts.received++;
+    }
     for (const k of Object.keys(counts)) $('#rn-' + k).textContent = fmt(counts[k]);
     for (const b of document.querySelectorAll('#req-tiles .tile')) b.setAttribute('aria-pressed', String(b.dataset.k === S.reqStatus));
     $('#req-range').value = S.reqRange;
+    $('#req-group').value = group;
     $('#btn-request').hidden = !can('req_make');
+    // Someone is typing why a line is cut: the list is left alone until they are done.
+    if (document.activeElement && document.activeElement.classList.contains('cut-why') && $('#reqs').contains(document.activeElement)) return;
 
-    const shown = S.reqStatus === 'all' ? ranged : ranged.filter(r => r.status === S.reqStatus);
-    const late = [], upcoming = [], earlier = [];
-    for (const r of shown) {
-      if (r.needed >= t) upcoming.push(r);
-      else if (r.status === 'received') earlier.push(r);
-      else late.push(r);
-    }
-    late.sort(byNeeded); upcoming.sort(byNeeded); earlier.sort((a, b) => byNeeded(b, a));
+    const shown = S.reqStatus === 'all' ? ranged
+      : S.reqStatus === 'received' ? ranged.filter(r => r.status === 'received' || r.status === 'filled')
+        : ranged.filter(r => r.status === S.reqStatus);
     const kids = [];
-    if (late.length) kids.push(el('h3', { class: 'req-day late', text: 'Past due' }), ...late.map(r => reqEl(r, true)));
-    let day = '';
-    for (const r of upcoming) {
-      if (r.needed !== day) {
-        day = r.needed;
-        kids.push(el('h3', { class: 'req-day', text: day === t ? trf('Today, {0}', fmtLongDay(day)) : fmtLongDay(day) }));
+    let left = S.reqCap, over = 0;       // a long screen is built a part at a time
+    const put = (r, o) => { if (left > 0) { left--; kids.push(reqEl(r, o)); } else over++; };
+    if (group === 'list') {
+      const by = new Map();
+      for (const r of shown) { const k = r.listId || ''; if (by.has(k)) by.get(k).push(r); else by.set(k, [r]); }
+      const lists = [];
+      for (const [id, rows] of by) {
+        if (!id) continue;
+        const r0 = rows[0];
+        lists.push({ l: S.lists.get(id) || { id: id, by: r0.by, byName: r0.byName, at: r0.at, needed: r0.needed, note: '' }, rows: rows, live: rows.some(isLive) });
       }
-      kids.push(reqEl(r, false));
+      // lists with something still to do first, soonest needed on top; finished ones after, newest first
+      lists.sort((a, b) => (Number(b.live) - Number(a.live)) ||
+        (a.live ? (a.l.needed || '').localeCompare(b.l.needed || '') || num(a.l.at) - num(b.l.at) : num(b.l.at) - num(a.l.at)));
+      for (const g of lists) {
+        if (left <= 0) { over += g.rows.length; continue; }
+        kids.push(listHead(g.l, g.rows));
+        g.rows.sort((a, b) => (tempId(a.id) || tempId(b.id) ? String(a.id).localeCompare(String(b.id), 'en', { numeric: true }) : num(a.id) - num(b.id)));
+        for (const r of g.rows) put(r, {});
+      }
+      const single = (by.get('') || []).sort(byNeeded);
+      if (single.length && left > 0 && lists.length) kids.push(el('h3', { class: 'req-day', text: 'Single requests' }));
+      for (const r of single) put(r, { dated: true, by: true });
+    } else if (group === 'material') {
+      const by = new Map();
+      for (const r of shown) {
+        const k = thingKeys(r)[0] || r.id;
+        if (by.has(k)) by.get(k).push(r); else by.set(k, [r]);
+      }
+      const groups = Array.from(by.values(), rows => ({ rows: rows, live: rows.some(isLive) }));
+      groups.sort((a, b) => (Number(b.live) - Number(a.live)) || collator.compare(a.rows[0].name || '', b.rows[0].name || ''));
+      for (const g of groups) {
+        if (left <= 0) { over += g.rows.length; continue; }
+        const open = g.rows.filter(r => r.status === 'open'), on = g.rows.filter(r => r.status === 'ordered'), r0 = g.rows[0];
+        const it = r0.kind === 'equipment' ? null : (r0.itemId && S.items.get(r0.itemId)) || itemByName(r0.name);
+        const bits = [];
+        if (open.length) bits.push(trf(open.length === 1 ? 'Not ordered: {0} on {1} line' : 'Not ordered: {0} on {1} lines', sumOf(open), fmt(open.length)));
+        if (on.length) bits.push(trf('On order: {0}', sumOf(on)));
+        if (it) bits.push(trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim());
+        const head = el('div', { class: 'req-list', role: 'listitem' }, [
+          el('div', { class: 'req-main' }, [el('strong', { text: r0.name || '' }), bits.length ? el('span', { text: bits.join(' · ') }) : null])
+        ]);
+        const ids = open.filter(r => !tempId(r.id)).map(r => r.id);
+        if (can('req_manage') && ids.length > 1) {
+          head.append(el('div', { class: 'req-act' }, el('button', { type: 'button', class: 'btn small issue', 'data-req': 'order-all', 'data-ids': ids.join(','), text: 'Order all' })));
+        }
+        kids.push(head);
+        g.rows.sort(byNeeded);
+        for (const r of g.rows) put(r, { dated: true, by: true });
+      }
+    } else {
+      const late = [], upcoming = [], earlier = [];
+      for (const r of shown) {
+        if (r.needed >= t) upcoming.push(r);
+        else if (isLive(r)) late.push(r);
+        else earlier.push(r);
+      }
+      late.sort(byNeeded); upcoming.sort(byNeeded); earlier.sort((a, b) => byNeeded(b, a));
+      if (late.length) kids.push(el('h3', { class: 'req-day late', text: 'Past due' }));
+      for (const r of late) put(r, { dated: true, by: true });
+      let day = '';
+      for (const r of upcoming) {
+        if (r.needed !== day && left > 0) {
+          day = r.needed;
+          kids.push(el('h3', { class: 'req-day', text: day === t ? trf('Today, {0}', fmtLongDay(day)) : fmtLongDay(day) }));
+        }
+        put(r, { by: true });
+      }
+      if (earlier.length && left > 0) kids.push(el('h3', { class: 'req-day', text: 'Earlier' }));
+      for (const r of earlier) put(r, { dated: true, by: true });
     }
-    if (earlier.length) kids.push(el('h3', { class: 'req-day', text: 'Earlier' }), ...earlier.map(r => reqEl(r, true)));
     if (!S.itemsSeen) kids.push(el('div', { class: 'empty' }, el('strong', { text: 'Loading requests' })));
     else if (!kids.length) kids.push(el('div', { class: 'empty' }, el('strong', { text: all.length ? 'No requests match' : 'No requests yet' })));
     $('#reqs').replaceChildren(...kids);
+    $('#req-more').hidden = !over;
+    // Older ones stay on the server. They are offered when all dates are on screen.
+    $('#req-older').hidden = !S.itemsSeen || S.reqRange !== 'all' || over > 0 || !!OLDER.end.requests;
+    const total = all.filter(r => r.status !== 'cancelled').length, seen = shown.filter(r => r.status !== 'cancelled').length;
     let txt = '';
-    if (S.itemsSeen && all.length) {
-      txt = shown.length === all.length
-        ? trf(all.length === 1 ? '{0} request.' : '{0} requests.', fmt(all.length))
-        : trf('Showing {0} of {1} requests.', fmt(shown.length), fmt(all.length));
+    if (S.itemsSeen && total) {
+      txt = seen === total
+        ? trf(total === 1 ? '{0} request.' : '{0} requests.', fmt(total))
+        : trf('Showing {0} of {1} requests.', fmt(seen), fmt(total));
     }
     $('#req-count').textContent = txt;
+  }
+  // Reads a page of older rows from the server: lines settled long ago, deliveries, or activity.
+  async function loadOlder(what, btn) {
+    if (btn.disabled) return;
+    const mine = S.token;
+    btn.disabled = true;
+    try {
+      if (!OLDER.edge) OLDER.edge = {};
+      if (OLDER.edge[what] == null) {
+        OLDER.edge[what] = what === 'log' ? (BASE.log.length ? num(BASE.log[BASE.log.length - 1].at) + 1 : Date.now())
+          : Date.now() - (what === 'requests' ? OLD_REQ_DAYS : OLD_DELIV_DAYS) * 864e5;
+        OLDER.got = OLDER.got || {};
+        OLDER.got[what] = 0;
+      }
+      const out = await call('mm_range', { p_what: what, p_before: OLDER.edge[what], p_from: null, p_limit: 200, p_offset: OLDER.got[what] });
+      if (S.token !== mine) return;
+      const rows = Array.isArray(out.rows) ? out.rows : [];
+      OLDER.got[what] += rows.length;
+      if (what === 'log') { const have = new Set(OLDER.log.map(e => e.id)); OLDER.log = OLDER.log.concat(rows.filter(e => !have.has(e.id))); }
+      else for (const r of rows) OLDER[what].set(r.id, r);
+      for (const l of out.lists || []) OLDER.lists.set(l.id, l);
+      if (!out.more) OLDER.end[what] = true;
+      if (what === 'requests') S.reqCap += rows.length;
+      rebuild();
+      schedule();
+      if (!rows.length) toast('Nothing older.');
+    } catch (e) {
+      toast(explain(e));
+    } finally {
+      btn.disabled = false;
+    }
   }
   $('#req-tiles').addEventListener('click', ev => {
     const b = ev.target.closest('.tile');
     if (!b) return;
     S.reqStatus = b.dataset.k;
+    S.reqCap = 150;
     schedule();
   });
-  $('#req-range').addEventListener('change', ev => { S.reqRange = ev.target.value === 'all' ? 'all' : '14'; schedule(); });
-  $('#btn-request').addEventListener('click', () => openReq(null, null));
+  $('#req-range').addEventListener('change', ev => { S.reqRange = ev.target.value === 'all' ? 'all' : '14'; S.reqCap = 150; schedule(); });
+  $('#req-group').addEventListener('change', ev => {
+    const v = ev.target.value;
+    S.reqGroup = v === 'date' || v === 'material' ? v : 'list';
+    keep('mm-req-group', S.reqGroup);
+    S.reqCap = 150;
+    schedule();
+  });
+  $('#req-more').addEventListener('click', () => { S.reqCap += 300; schedule(); });
+  $('#req-older').addEventListener('click', ev => loadOlder('requests', ev.currentTarget));
+  $('#btn-request').addEventListener('click', () => openList(null));
   $('#btn-requests').addEventListener('click', () => setView('requests', true));
 
   /* ---------- the two-week look-ahead ---------- */
@@ -2978,7 +3963,7 @@
     }
     const kids = [main, el('span', { class: 'pline-qty num' }, document.createTextNode(lineText(l)))];
     const cls = 'pline' + (short ? ' short' : '');
-    return el('div', { role: 'listitem' }, canPlan()
+    return el('div', { role: 'listitem' }, canPlan() && !tempId(l.id)
       ? el('button', { type: 'button', class: cls, 'data-line': l.id }, kids)
       : el('div', { class: cls }, kids));
   }
@@ -3065,7 +4050,7 @@
   function openLine(id, week, kind) {
     if (!canPlan()) return;
     const l = id == null ? null : S.lines.get(id);
-    if (id != null && !l) return;
+    if (id != null && (!l || tempId(id))) return;
     const w = l ? l.week : week;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(w || '')) return;
     L.id = l ? l.id : null;
@@ -3122,10 +4107,9 @@
     busy(form, true);
     let again = false;
     try {
-      await call('mm_plan_line_save', { p_id: L.id == null ? null : Number(L.id), p_data: data });
+      const out = await send('mm_plan_line_save', { p_id: L.id == null ? null : Number(L.id), p_data: data }, ['Look-ahead: {0}', name]);
       S.planOpen.add(L.week + '|' + L.kind);     // show the list the line went into
-      await syncNow();
-      toast(L.id == null ? 'Line added.' : 'Line saved.');
+      toast(L.id == null ? 'Line added.' : 'Line saved.', out.queued);
       if (more && L.id == null) {
         again = true;
         $('#ln-name').value = ''; $('#ln-qty').value = ''; $('#ln-unit').value = ''; $('#ln-item').value = ''; L.auto = '';
@@ -3145,10 +4129,9 @@
     showErr($('#line-err'), '');
     busy(form, true);
     try {
-      await call('mm_plan_line_delete', { p_id: Number(L.id) });
-      await syncNow();
+      const out = await send('mm_plan_line_delete', { p_id: Number(L.id) }, ['Look-ahead: {0}', tr('Line deleted.')]);
       closeDialog($('#dlg-line'));
-      toast('Line deleted.');
+      toast('Line deleted.', out.queued);
     } catch (e) {
       showErr($('#line-err'), explain(e));
     } finally {
@@ -3180,19 +4163,20 @@
     showErr(err, '');
     busy(form, true);
     try {
-      await call('mm_plan_save', {
+      const out = await send('mm_plan_save', {
         p_week: P.week,
         p_data: { work: clean($('#pl-work').value), crew: DAY_NAMES.map((n, i) => clean($('#pl-c' + i).value)) }
-      });
-      await syncNow();
+      }, ['Look-ahead: {0}', fmtDay(P.week)]);
       closeDialog($('#dlg-plan'));
-      toast('Week saved.');
+      toast('Week saved.', out.queued);
     } catch (e) {
       showErr(err, explain(e));
     } finally {
       busy(form, false);
     }
   });
+
+  /* ---------- changing one line ---------- */
 
   function updateReqStock() {
     const it = R.kind !== 'equipment' && can('inv') ? itemByName($('#rq-name').value) : null;
@@ -3201,41 +4185,40 @@
     if (it) box.textContent = trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim();
     return it;
   }
-  // A request is for material or for equipment. Only material is matched to the yard and the takeoff names.
+  // A line is for material or for equipment. Only material is matched to the yard and the takeoff names.
   function setReqKind(kind) {
     R.kind = kind === 'equipment' ? 'equipment' : 'material';
     for (const b of $('#rq-kind').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === R.kind));
     $('#rq-name-label').textContent = tr(R.kind === 'equipment' ? 'Equipment' : 'Material');
     closePickers();
     updateReqStock();
-    if (R.again) { reqAgain(false); showErr($('#req-err'), ''); }
   }
   $('#rq-kind').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-kind]');
     if (b) setReqKind(b.dataset.kind);
   });
-  function openReq(id, item) {
-    const r = id == null ? null : S.requests.get(id);
-    if (id != null && !r) return;
-    if (!can('req_make')) return;
+  // The person who asked may change their own waiting line. Someone who orders may change anyone's, and says why.
+  function openReq(id) {
+    const r = S.requests.get(id);
+    if (!r || tempId(id) || r.status !== 'open') return;
+    const mine = !!S.me && r.by === S.me.id;
+    if (!(can('req_manage') || (mine && can('req_make')))) return;
     R.id = id;
-    $('#req-heading').textContent = tr(r ? 'Edit request' : 'New request');
-    reqAgain(false);
-    $('#rq-name').value = r ? (r.name || '') : item ? (item.name || '') : '';
-    $('#rq-qty').value = r ? String(num(r.qty)) : '';
-    $('#rq-unit').value = r ? (r.unit || '') : item ? (item.unit || '') : '';
-    $('#rq-needed').value = r ? (r.needed || '') : '';
-    $('#rq-needed').min = r ? '' : today();
-    $('#rq-note').value = r ? (r.note || '') : '';
+    $('#rq-name').value = r.name || '';
+    $('#rq-qty').value = String(num(r.qty));
+    $('#rq-unit').value = r.unit || '';
+    $('#rq-needed').value = r.needed || '';
+    $('#rq-note').value = r.note || '';
+    $('#rq-why').value = '';
+    $('#rq-why-wrap').hidden = mine;
     fillReqLists();
-    setReqKind(r ? r.kind : 'material');
+    setReqKind(r.kind);
     showErr($('#req-err'), '');
     busy($('#req-form'), false);
     openDialog($('#dlg-req'));
-    if (item || r) $('#rq-qty').focus(); else $('#rq-name').focus();
+    $('#rq-qty').focus();
   }
   $('#rq-name').addEventListener('input', () => {
-    if (R.again) { reqAgain(false); showErr($('#req-err'), ''); }
     if (R.kind === 'equipment') return;
     const from = updateReqStock() || catalogByName($('#rq-name').value);
     if (from && from.unit) $('#rq-unit').value = from.unit;
@@ -3244,112 +4227,744 @@
     ev.preventDefault();
     const form = ev.currentTarget, err = $('#req-err');
     const name = up($('#rq-name').value), qty = parseQty($('#rq-qty').value), needed = $('#rq-needed').value;
+    if (R.id == null) return;
     if (!name) { showErr(err, R.kind === 'equipment' ? 'Name the equipment you need.' : 'Name the material you need.'); $('#rq-name').focus(); return; }
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rq-qty').focus(); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(needed)) { showErr(err, 'Pick the date you need it by.'); $('#rq-needed').focus(); return; }
     const it = R.kind === 'equipment' ? null : itemByName(name);
+    const data = { kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) };
+    if (!$('#rq-why-wrap').hidden) data.why = clean($('#rq-why').value);
     showErr(err, '');
     busy(form, true);
     try {
-      const fresh = R.id == null, unit = up($('#rq-unit').value), note = clean($('#rq-note').value);
-      await call('mm_request_save', {
-        p_id: fresh ? null : Number(R.id),
-        p_data: {
-          kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: unit, needed: needed, note: note,
-          check: fresh && !R.again     // a new request is first checked against what is already asked for or on order
-        }
-      });
-      // With no mail service set up, the email about a new request opens as a draft for the person to send.
-      if (fresh) {
-        openDraft(draftLink({ id: null, kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: unit, needed: needed, note: note,
-          byName: S.me ? S.me.name : '' }, R.dup));
-      }
-      await syncNow();
+      const out = await send('mm_request_save', { p_id: Number(R.id), p_data: data }, ['Change {0}', name]);
       closeDialog($('#dlg-req'));
-      toast(R.id == null ? 'Request sent.' : 'Request saved.');
+      toast('Request saved.', out.queued);
     } catch (e) {
-      if (e && e.code === 'duplicate') {
-        const d = e.info || {};
-        reqAgain(true);
-        R.dup = d;
-        showErr(err, trf(d.status === 'ordered' ? 'Already ordered: {0}, asked for by {1}.' : 'Already requested: {0}, by {1}. Not ordered yet.',
-          fmt(d.qty) + (d.unit ? ' ' + d.unit : ''), d.byName || ''));
-      } else {
-        showErr(err, explain(e));
-      }
+      showErr(err, explain(e));
     } finally {
       busy(form, false);
     }
   });
 
-  async function reqStatus(id, status, po, eta) {
-    await call('mm_request_status', { p_id: Number(id), p_status: status, p_po: po || '', p_eta: eta || null });
-    await syncNow();
+  /* ---------- a material list: several lines, sent together ---------- */
+
+  // The list being written. It is kept on the phone as it is typed, so closing the app does not lose it.
+  const LM = { id: '', lines: [], kind: 'material', again: false };
+  function draftKey() { return 'draft|' + (S.me ? S.me.id : ''); }
+  function keepDraft() {
+    if (!STORE || !S.me) return;
+    const d = { id: LM.id, needed: $('#ls-needed').value, note: $('#ls-note').value, lines: LM.lines };
+    (LM.lines.length || d.note ? STORE.set(draftKey(), d) : STORE.del(draftKey())).catch(() => {});
   }
-  function openOrder(id) {
-    const r = S.requests.get(id);
-    if (!r) return;
-    O.id = id;
-    $('#order-item').textContent = [r.name || '', fmt(r.qty) + (r.unit ? ' ' + tr(r.unit) : '')].join(' · ');
-    $('#or-po').value = r.po || '';
-    $('#or-eta').value = r.eta || '';
+  function listStock() {
+    const it = LM.kind !== 'equipment' && can('inv') ? itemByName($('#ls-name').value) : null;
+    const box = $('#ls-stock');
+    box.hidden = !it;
+    if (it) box.textContent = trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim();
+    return it;
+  }
+  function setListKind(kind) {
+    LM.kind = kind === 'equipment' ? 'equipment' : 'material';
+    for (const b of $('#ls-kind').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === LM.kind));
+    $('#ls-name-label').textContent = tr(LM.kind === 'equipment' ? 'Equipment' : 'Material');
+    closePickers();
+    listStock();
+  }
+  // "again" is set once the person has been told some lines are already asked for or on order: the next press sends.
+  function listAgain(on) {
+    LM.again = !!on;
+    $('#list-save').textContent = LM.again ? tr('Send anyway') : LM.lines.length ? trf('Send list ({0})', fmt(LM.lines.length)) : tr('Send list');
+  }
+  function renderList() {
+    $('#ls-lines').replaceChildren(...LM.lines.map((x, i) => {
+      const it = x.kind === 'equipment' || !can('inv') ? null : (x.itemId && S.items.get(x.itemId)) || itemByName(x.name);
+      const same = sameLive(x, null);
+      const main = el('div', { class: 'req-main' }, [el('strong', { text: x.name })]);
+      if (x.kind === 'equipment') main.append(el('span', { text: 'Equipment' }));
+      if (it) main.append(el('span', { text: trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim() }));
+      if (same.length) main.append(el('span', { class: 'req-same', text: sameText(same) }));
+      return el('div', { class: 'ls-row', role: 'listitem' }, [
+        main,
+        el('input', { type: 'number', class: 'num ls-qty', inputmode: 'decimal', min: '0', step: 'any', value: String(x.qty), 'data-i': i, 'aria-label': 'Quantity' }),
+        el('span', { class: 'unit', text: x.unit || '' }),
+        el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' })
+      ]);
+    }));
+    listAgain(false);
+  }
+  function addListLine() {
+    const err = $('#list-err');
+    const name = up($('#ls-name').value), qty = parseQty($('#ls-qty').value), unit = up($('#ls-unit').value);
+    if (!name) { showErr(err, LM.kind === 'equipment' ? 'Name the equipment you need.' : 'Name the material you need.'); $('#ls-name').focus(); return false; }
+    if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#ls-qty').focus(); return false; }
+    if (LM.lines.length >= 200) { showErr(err, 'A list holds 200 lines. Send this one and start another.'); return false; }
+    const it = LM.kind === 'equipment' ? null : itemByName(name);
+    const x = { kind: LM.kind, name: name, qty: qty, unit: unit, itemId: it ? it.id : '' };
+    const twin = LM.lines.find(l => sameThing(l, x) && (l.unit || '') === unit);
+    if (twin) twin.qty = round4(num(twin.qty) + qty); else LM.lines.push(x);
+    showErr(err, '');
+    $('#ls-name').value = ''; $('#ls-qty').value = ''; $('#ls-unit').value = '';
+    closePickers();
+    listStock();
+    renderList();
+    keepDraft();
+    $('#ls-name').focus();
+    return true;
+  }
+  async function openList(item) {
+    if (!can('req_make')) return;
+    let d = null;
+    try { d = STORE && S.me ? await STORE.get(draftKey()) : null; } catch (e) { d = null; }
+    if (d && S.lists.has(d.id)) d = null;       // that one was sent
+    const lines = d && Array.isArray(d.lines) ? d.lines.filter(x => x && typeof x.name === 'string' && num(x.qty) > 0) : [];
+    LM.id = d && typeof d.id === 'string' && d.id && lines.length ? d.id : uuid();
+    LM.lines = lines.map(x => ({ kind: x.kind === 'equipment' ? 'equipment' : 'material', name: up(x.name), qty: num(x.qty), unit: up(x.unit), itemId: x.itemId || '' }));
+    $('#ls-needed').min = today();
+    $('#ls-needed').value = d && typeof d.needed === 'string' && d.needed >= today() ? d.needed : '';
+    $('#ls-note').value = d && typeof d.note === 'string' ? d.note : '';
+    $('#ls-name').value = item ? (item.name || '') : '';
+    $('#ls-qty').value = '';
+    $('#ls-unit').value = item ? (item.unit || '') : '';
+    fillReqLists();
+    setListKind('material');
+    renderList();
+    showErr($('#list-err'), '');
+    busy($('#list-form'), false);
+    openDialog($('#dlg-list'));
+    if (item) $('#ls-qty').focus(); else if (TOUCH.matches && LM.lines.length) $('#list-heading').focus(); else $('#ls-name').focus();
+  }
+  $('#ls-kind').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-kind]');
+    if (b) setListKind(b.dataset.kind);
+  });
+  $('#ls-name').addEventListener('input', () => {
+    if (LM.again) { listAgain(false); showErr($('#list-err'), ''); }
+    if (LM.kind === 'equipment') return;
+    const from = listStock() || catalogByName($('#ls-name').value);
+    if (from && from.unit) $('#ls-unit').value = from.unit;
+  });
+  $('#ls-add').addEventListener('click', addListLine);
+  // Enter in the entry boxes adds the line. It does not send the list.
+  for (const id of ['#ls-name', '#ls-qty', '#ls-unit']) {
+    $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.defaultPrevented) { ev.preventDefault(); addListLine(); } });
+  }
+  $('#ls-lines').addEventListener('input', ev => {
+    const b = ev.target.closest('.ls-qty');
+    if (!b) return;
+    const x = LM.lines[Number(b.dataset.i)], q = parseQty(b.value);
+    if (x && q > 0) { x.qty = q; keepDraft(); }
+    if (LM.again) { listAgain(false); showErr($('#list-err'), ''); }
+  });
+  $('#ls-lines').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.closest('.ls-qty')) ev.preventDefault(); });
+  $('#ls-lines').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-del]');
+    if (!b) return;
+    LM.lines.splice(Number(b.dataset.del), 1);
+    showErr($('#list-err'), '');
+    renderList();
+    keepDraft();
+  });
+  $('#ls-needed').addEventListener('change', keepDraft);
+  $('#ls-note').addEventListener('input', keepDraft);
+  $('#list-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#list-err');
+    // something typed but not added yet goes on the list too
+    if (up($('#ls-name').value) && !addListLine()) return;
+    const needed = $('#ls-needed').value, note = clean($('#ls-note').value);
+    if (!LM.lines.length) { showErr(err, 'Add at least one line.'); $('#ls-name').focus(); return; }
+    if (LM.lines.some(x => !(num(x.qty) > 0))) { showErr(err, 'Enter a quantity greater than zero.'); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(needed)) { showErr(err, 'Pick the date you need it by.'); $('#ls-needed').focus(); return; }
+    // So the same thing is not ordered twice: the person is told what is already asked for or on order, as far as
+    // they can see, and takes it off or sends anyway.
+    const twice = LM.lines.filter(x => sameLive(x, null).length).length;
+    if (twice && !LM.again) {
+      listAgain(true);
+      showErr(err, trf(twice === 1 ? '{0} line is already requested or ordered. Take it off, or send anyway.'
+        : '{0} lines are already requested or ordered. Take them off, or send anyway.', fmt(twice)));
+      return;
+    }
+    showErr(err, '');
+    busy(form, true);
+    try {
+      const lines = LM.lines.map(x => ({ kind: x.kind, name: x.name, qty: x.qty, unit: x.unit || '', itemId: x.itemId || '' }));
+      // The email is written before the list is on the screen, so the list is not counted against itself.
+      const href = draftLink({ id: LM.id, needed: needed, note: note, byName: S.me ? S.me.name : '' }, lines);
+      const out = await send('mm_list_send', { p_id: LM.id, p_data: { needed: needed, note: note, at: Date.now(), lines: lines } },
+        [lines.length === 1 ? 'Material list: {0} line' : 'Material list: {0} lines', String(lines.length)]);
+      LM.lines = []; LM.id = '';
+      if (STORE) STORE.del(draftKey()).catch(() => {});
+      closeDialog($('#dlg-list'));
+      toast(out.queued ? 'List saved.' : 'List sent.', out.queued);
+      openDraft(href);
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+
+  /* ---------- what the people who order do with a line ---------- */
+
+  function act(r, what, data, label) {
+    return send('mm_line_act', { p_id: Number(r.id), p_act: what, p_data: data || {} }, [label, r.name || '']);
+  }
+  function openOrder(ids) {
+    const rows = ids.map(id => S.requests.get(id)).filter(r => r && !tempId(r.id) && isLive(r));
+    if (!rows.length || !can('req_manage')) return;
+    O.ids = rows.map(r => r.id);
+    const r = rows[0], one = rows.length === 1;
+    $('#order-item').textContent = one ? [r.name || '', amount(r)].join(' · ') : [r.name || '', sumOf(rows), trf('{0} lines', fmt(rows.length))].join(' · ');
+    $('#or-po').value = one ? r.po || '' : '';
+    $('#or-eta').value = one ? r.eta || '' : '';
     // Before this is ordered: is the same thing already on order?
-    const on = Array.from(S.requests.values()).filter(x => x.id !== r.id && x.status === 'ordered' && sameThing(x, r));
-    showErr($('#order-err'), on.length ? trf('Already ordered: {0}.', on.map(x => fmt(x.qty) + (x.unit ? ' ' + x.unit : '') + (x.po ? ' (' + trf('PO {0}', x.po) + ')' : '')).join(', ')) : '');
+    const on = sameLive(r, null).filter(x => x.status === 'ordered' && O.ids.indexOf(x.id) < 0);
+    showErr($('#order-err'), on.length ? trf('Already ordered: {0}', on.map(x => amount(x) + (x.po ? ' (' + trf('PO {0}', x.po) + ')' : '')).join(', ')) : '');
     busy($('#order-form'), false);
     openDialog($('#dlg-order'));
     if (TOUCH.matches) $('#order-heading').focus(); else $('#or-po').focus();
   }
   $('#order-form').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const form = ev.currentTarget, eta = $('#or-eta').value;
+    const form = ev.currentTarget, eta = $('#or-eta').value, po = clean($('#or-po').value);
     busy(form, true);
     try {
-      await reqStatus(O.id, 'ordered', clean($('#or-po').value), /^\d{4}-\d{2}-\d{2}$/.test(eta) ? eta : null);
+      let queued = false;
+      for (const id of O.ids || []) {
+        const r = S.requests.get(id);
+        if (!r) continue;
+        const out = await act(r, 'order', { po: po, eta: /^\d{4}-\d{2}-\d{2}$/.test(eta) ? eta : null }, 'Order {0}');
+        queued = queued || !!out.queued;
+      }
       closeDialog($('#dlg-order'));
-      toast('Marked ordered.');
+      toast('Marked ordered.', queued);
     } catch (e) {
       showErr($('#order-err'), explain(e));
     } finally {
       busy(form, false);
     }
   });
+  // Hand it out from the yard instead of ordering it: the yard's count goes down, in the name of the person who asked.
+  const FL = { id: null };
+  function openFill(id) {
+    const r = S.requests.get(id);
+    if (!r || tempId(id) || r.status !== 'open' || !can('req_manage') || !can('inv_edit')) return;
+    const it = (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
+    if (!it) return;
+    FL.id = id;
+    $('#fill-item').textContent = [r.name || '', trf('Requested by {0}', r.byName || ''), amount(r)].join(' · ');
+    $('#fill-have').textContent = trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim();
+    $('#fl-qty').value = String(Math.min(num(r.qty), avail(it)));
+    showErr($('#fill-err'), '');
+    busy($('#fill-form'), false);
+    openDialog($('#dlg-fill'));
+    if (TOUCH.matches) $('#fill-heading').focus(); else $('#fl-qty').focus();
+  }
+  $('#fill-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#fill-err'), r = S.requests.get(FL.id), qty = parseQty($('#fl-qty').value);
+    if (!r) { closeDialog($('#dlg-fill')); return; }
+    const it = (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
+    if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#fl-qty').focus(); return; }
+    if (it && qty > avail(it)) { showErr(err, trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(avail(it)), tr(it.unit || ''))); $('#fl-qty').focus(); return; }
+    showErr(err, '');
+    busy(form, true);
+    try {
+      const out = await act(r, 'fill', { qty: qty }, 'From the yard: {0}');
+      closeDialog($('#dlg-fill'));
+      toast('Handed out from the yard.', out.queued);
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  $('#reqs').addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || !ev.target.classList.contains('cut-why')) return;
+    ev.preventDefault();
+    const b = ev.target.closest('.confirm').querySelector('[data-req="cut-yes"]');
+    if (b) b.click();
+  });
   $('#reqs').addEventListener('click', async ev => {
     const b = ev.target.closest('[data-req]');
     if (!b || b.disabled) return;
-    const id = b.dataset.id, act = b.dataset.req;
-    if (!S.requests.has(id)) return;
-    if (act === 'edit') { openReq(id, null); return; }
-    if (act === 'order') { openOrder(id); return; }
-    if (act === 'cancel') { S.reqConfirm = id; schedule(); return; }
-    if (act === 'cancel-no') { S.reqConfirm = null; schedule(); return; }
+    const what = b.dataset.req;
+    if (what === 'order-all') { openOrder(String(b.dataset.ids || '').split(',')); return; }
+    const id = b.dataset.id, r = S.requests.get(id);
+    if (!r) return;
+    if (what === 'edit') { openReq(id); return; }
+    if (what === 'order') { openOrder([id]); return; }
+    if (what === 'fill') { openFill(id); return; }
+    const why = b.closest('.req').querySelector('.cut-why');
+    if (what === 'cut') { S.reqConfirm = id; schedule(); return; }
+    if (what === 'cut-no') { if (why) why.blur(); S.reqConfirm = null; schedule(); return; }
     b.disabled = true;
     try {
-      if (act === 'cancel-yes') { await reqStatus(id, 'cancelled'); S.reqConfirm = null; toast('Request cancelled.'); }
-      else if (act === 'received') { await reqStatus(id, 'received'); toast('Marked received.'); }
-      else if (act === 'open') { await reqStatus(id, 'open'); toast('Back to not ordered.'); }
+      if (what === 'cut-yes') {
+        const out = await act(r, 'cut', { why: why ? clean(why.value) : '' }, 'Cut {0}');
+        if (why) why.blur();
+        S.reqConfirm = null;
+        toast(can('req_manage') ? 'Line cut.' : 'Taken off the list.', out.queued);
+      } else if (what === 'received') {
+        toast('Marked received.', (await act(r, 'received', {}, 'Received {0}')).queued);
+      } else if (what === 'reopen') {
+        toast('Back to not ordered.', (await act(r, 'reopen', {}, 'Reopen {0}')).queued);
+      }
+      schedule();
     } catch (e) {
       b.disabled = false;
       toast(explain(e));
     }
   });
 
+  /* ---------- receiving a delivery: the paperwork, who signed, and what came ---------- */
+
+  // got: the ordered lines ticked, with the amount typed for each. extra: what came that nobody had asked for.
+  const RV = { id: '', pics: [], got: new Map(), extra: [], kind: 'material' };
+  const PHOTOS = new Map();       // a picture's address in this page, by its id, for this visit
+  function bytesOf(b64) {
+    const s = atob(b64), u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return u;
+  }
+  function forgetPhotos() {
+    for (const u of PHOTOS.values()) URL.revokeObjectURL(u);
+    PHOTOS.clear();
+  }
+  // A picture, from this phone if it is still waiting here, or from the server.
+  async function photoUrl(id) {
+    if (PHOTOS.has(id)) return PHOTOS.get(id);
+    let blob = null;
+    if (STORE) {
+      try { const p = await STORE.pixGet(id); if (p) blob = new Blob([p.buf], { type: 'image/jpeg' }); } catch (e) { blob = null; }
+    }
+    if (!blob) blob = new Blob([bytesOf((await call('mm_photo_get', { p_id: id })).b64)], { type: 'image/jpeg' });
+    if (PHOTOS.size > 80) forgetPhotos();
+    const u = URL.createObjectURL(blob);
+    PHOTOS.set(id, u);
+    return u;
+  }
+  // A phone's picture is far bigger than paperwork needs. It is made smaller here, before it is kept or sent.
+  async function shrink(file) {
+    const src = await loadPicture(file);
+    const sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+    let side = 1600, q = 0.72, blob = null, w = 0, h = 0;
+    for (let i = 0; i < 4; i++) {
+      const k = Math.min(1, side / Math.max(sw, sh));
+      w = Math.max(1, Math.round(sw * k)); h = Math.max(1, Math.round(sh * k));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(src, 0, 0, w, h);
+      blob = await new Promise(res => c.toBlob(res, 'image/jpeg', q));
+      c.width = 0; c.height = 0;
+      if (blob && blob.size <= 700000) break;
+      side = Math.round(side * 0.8); q = Math.max(0.5, q - 0.08);
+    }
+    if (typeof src.close === 'function') src.close();
+    if (!blob || blob.size > 950000) throw new Error('picture');
+    return { id: uuid(), buf: await blob.arrayBuffer(), w: w, h: h, url: URL.createObjectURL(blob) };
+  }
+  function recvRows() {
+    const q = $('#rv-find').value.trim().toLowerCase(), po = clean($('#rv-po').value).toLowerCase();
+    let rows = Array.from(S.requests.values()).filter(r => r.status === 'ordered' && !tempId(r.id));
+    if (q) rows = rows.filter(r => RV.got.has(r.id) || ((r.name || '') + ' ' + (r.po || '') + ' ' + (r.byName || '')).toLowerCase().includes(q));
+    const onPo = r => Number(!!po && (r.po || '').toLowerCase() === po);
+    // ticked ones stay on top, then the lines on this PO
+    rows.sort((a, b) => (Number(RV.got.has(b.id)) - Number(RV.got.has(a.id))) || (onPo(b) - onPo(a)) || collator.compare(a.name || '', b.name || ''));
+    return rows;
+  }
+  function renderRecv() {
+    const rows = recvRows(), shown = rows.slice(0, 60);
+    $('#rv-lines').replaceChildren(...shown.map(r => {
+      const left = Math.max(round4(num(r.qty) - num(r.got)), 0), on = RV.got.has(r.id);
+      const sub = [trf('Ordered: {0}', amount(r)), r.po ? trf('PO {0}', r.po) : '', r.byName || ''];
+      if (num(r.got) > 0) sub.push(trf('{0} of {1} received', fmt(r.got), fmt(r.qty)));
+      return el('div', { class: 'rv-row', role: 'listitem' }, [
+        el('input', { type: 'checkbox', class: 'rv-tick', 'data-id': r.id, checked: on, 'aria-label': r.name || '' }),
+        el('div', { class: 'req-main' }, [el('strong', { text: r.name || '' }), el('span', { text: sub.filter(Boolean).join(' · ') })]),
+        el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', 'data-id': r.id, 'aria-label': 'Quantity',
+          value: on ? RV.got.get(r.id) : String(left || num(r.qty)) }),
+        el('span', { class: 'unit', text: r.unit || '' })
+      ]);
+    }));
+    $('#rv-none').hidden = shown.length > 0;
+    $('#rv-none').textContent = tr($('#rv-find').value.trim() ? 'Nothing on order matches' : 'Nothing is on order');
+    $('#rv-more').hidden = rows.length <= shown.length;
+    $('#rv-more').textContent = trf('{0} more. Search to find them.', fmt(rows.length - shown.length));
+    $('#rv-extra').replaceChildren(...RV.extra.map((x, i) => el('div', { class: 'ls-row', role: 'listitem' }, [
+      el('div', { class: 'req-main' }, [el('strong', { text: x.name }), x.kind === 'equipment' ? el('span', { text: 'Equipment' }) : null]),
+      el('span', { class: 'num rv-amt', text: fmt(x.qty) }),
+      el('span', { class: 'unit', text: x.unit || '' }),
+      el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' })
+    ])));
+    $('#rv-pics').replaceChildren(...RV.pics.map((p, i) => el('div', { class: 'pic' }, [
+      el('img', { src: p.url, alt: trf('Picture {0}', String(i + 1)) }),
+      el('button', { type: 'button', class: 'btn small', 'data-pic': i, 'aria-label': 'Remove', text: '×' })
+    ])));
+  }
+  function setRecvKind(kind) {
+    RV.kind = kind === 'equipment' ? 'equipment' : 'material';
+    for (const b of $('#rv-kind').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === RV.kind));
+    $('#rv-name-label').textContent = tr(RV.kind === 'equipment' ? 'Equipment' : 'Material');
+    closePickers();
+  }
+  function openRecv() {
+    if (!can('recv')) return;
+    for (const p of RV.pics) URL.revokeObjectURL(p.url);
+    RV.id = uuid(); RV.pics = []; RV.got = new Map(); RV.extra = [];
+    const now = new Date(), pad = n => String(n).padStart(2, '0');
+    $('#rv-vendor').value = ''; $('#rv-po').value = ''; $('#rv-note').value = ''; $('#rv-find').value = '';
+    $('#rv-signed').value = S.me ? S.me.name || '' : '';
+    $('#rv-at').value = today() + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+    $('#rv-name').value = ''; $('#rv-qty').value = ''; $('#rv-unit').value = '';
+    fillReqLists();
+    fillDatalist($('#vendor-list'), Array.from(new Set(Array.from(S.deliveries.values(), d => d.vendor).concat(S.log.filter(e => e.kind === 'receive').map(e => e.who)).filter(Boolean))).sort(collator.compare).slice(0, 80));
+    setRecvKind('material');
+    renderRecv();
+    showErr($('#recv-err'), '');
+    busy($('#recv-form'), false);
+    openDialog($('#dlg-recv'));
+    $('#recv-heading').focus();
+  }
+  async function addPics(input) {
+    const files = Array.from(input.files || []);
+    input.value = '';
+    for (const f of files) {
+      if (RV.pics.length >= 20) { showErr($('#recv-err'), 'A delivery holds 20 pictures.'); break; }
+      try { RV.pics.push(await shrink(f)); showErr($('#recv-err'), ''); }
+      catch (e) { showErr($('#recv-err'), 'That picture could not be read.'); }
+      renderRecv();
+    }
+  }
+  function addRecvExtra() {
+    const err = $('#recv-err');
+    const name = up($('#rv-name').value), qty = parseQty($('#rv-qty').value), unit = up($('#rv-unit').value);
+    if (!name) { showErr(err, RV.kind === 'equipment' ? 'Name the equipment.' : 'Name the material.'); $('#rv-name').focus(); return false; }
+    if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rv-qty').focus(); return false; }
+    const it = RV.kind === 'equipment' ? null : itemByName(name), cat = it || RV.kind === 'equipment' ? null : catalogByName(name);
+    // A material the yard does not list yet is added to it when this is saved. It is named here so it can be used at once.
+    RV.extra.push({ kind: RV.kind, name: name, qty: qty, unit: unit || (it ? it.unit : '') || '', itemId: it ? it.id : '',
+      newItemId: it || RV.kind === 'equipment' ? '' : newItemId(), type: cat && cat.type ? cat.type : '' });
+    showErr(err, '');
+    $('#rv-name').value = ''; $('#rv-qty').value = ''; $('#rv-unit').value = '';
+    closePickers();
+    renderRecv();
+    return true;
+  }
+  $('#rv-shoot').addEventListener('click', () => $('#rv-cam').click());
+  $('#rv-pick').addEventListener('click', () => $('#rv-file').click());
+  $('#rv-cam').addEventListener('change', ev => addPics(ev.target));
+  $('#rv-file').addEventListener('change', ev => addPics(ev.target));
+  $('#rv-pics').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-pic]');
+    if (!b) return;
+    const p = RV.pics.splice(Number(b.dataset.pic), 1)[0];
+    if (p) URL.revokeObjectURL(p.url);
+    renderRecv();
+  });
+  $('#rv-kind').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-kind]');
+    if (b) setRecvKind(b.dataset.kind);
+  });
+  $('#rv-name').addEventListener('input', () => {
+    if (RV.kind === 'equipment') return;
+    const from = itemByName($('#rv-name').value) || catalogByName($('#rv-name').value);
+    if (from && from.unit) $('#rv-unit').value = from.unit;
+  });
+  $('#rv-add').addEventListener('click', addRecvExtra);
+  for (const id of ['#rv-name', '#rv-qty', '#rv-unit']) {
+    $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.defaultPrevented) { ev.preventDefault(); addRecvExtra(); } });
+  }
+  for (const id of ['#rv-find', '#rv-vendor', '#rv-po', '#rv-signed', '#rv-at', '#rv-note']) {
+    $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
+  }
+  $('#rv-find').addEventListener('input', renderRecv);
+  $('#rv-po').addEventListener('change', renderRecv);
+  $('#rv-extra').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-del]');
+    if (!b) return;
+    RV.extra.splice(Number(b.dataset.del), 1);
+    renderRecv();
+  });
+  $('#rv-lines').addEventListener('change', ev => {
+    const t = ev.target.closest('.rv-tick');
+    if (!t) return;
+    const box = t.closest('.rv-row').querySelector('.rv-qty');
+    if (t.checked) RV.got.set(t.dataset.id, box.value); else RV.got.delete(t.dataset.id);
+  });
+  $('#rv-lines').addEventListener('input', ev => {
+    const b = ev.target.closest('.rv-qty');
+    if (!b) return;
+    // typing an amount ticks the line
+    RV.got.set(b.dataset.id, b.value);
+    b.closest('.rv-row').querySelector('.rv-tick').checked = true;
+  });
+  $('#rv-lines').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
+  $('#recv-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#recv-err');
+    if (up($('#rv-name').value) && !addRecvExtra()) return;
+    const signed = clean($('#rv-signed').value), vendor = clean($('#rv-vendor').value), po = clean($('#rv-po').value);
+    if (!signed) { showErr(err, 'Enter who signed for it.'); $('#rv-signed').focus(); return; }
+    const lines = [];
+    for (const [id, v] of RV.got) {
+      const q = parseQty(v), r = S.requests.get(id);
+      if (!r) continue;
+      if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', r.name || '')); return; }
+      lines.push({ requestId: Number(id), qty: q });
+    }
+    for (const x of RV.extra) lines.push({ kind: x.kind, name: x.name, qty: x.qty, unit: x.unit, itemId: x.itemId, newItemId: x.newItemId, type: x.type });
+    if (!lines.length && !RV.pics.length) { showErr(err, 'Add a picture or tick what came.'); return; }
+    let at = new Date($('#rv-at').value).getTime();
+    if (!Number.isFinite(at)) at = Date.now();
+    showErr(err, '');
+    busy(form, true);
+    try {
+      const data = { at: at, day: isoOf(at), vendor: vendor, po: po, signedBy: signed, note: clean($('#rv-note').value), photos: RV.pics.length, lines: lines };
+      const more = RV.pics.map(p => ({ id: p.id, delivery: RV.id, buf: p.buf, w: p.w, h: p.h }));
+      const out = await send('mm_delivery_save', { p_id: RV.id, p_data: data }, ['Delivery: {0}', vendor || po || fmtStamp(at)], more);
+      for (const p of RV.pics) PHOTOS.set(p.id, p.url);      // already here: no need to read them back
+      RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = '';
+      closeDialog($('#dlg-recv'));
+      toast('Delivery saved.', out.queued);
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  $('#btn-recv').addEventListener('click', openRecv);
+  $('#btn-recv2').addEventListener('click', openRecv);
+
+  /* ---------- deliveries: the list, and one delivery with its pictures ---------- */
+
+  function picsOfDeliv(d) {
+    const ids = (d.photos || []).map(p => p.id);
+    for (const o of OUT.ops) if (o.kind === 'photo' && o.args && o.args.p_delivery === d.id && ids.indexOf(o.args.p_id) < 0) ids.push(o.args.p_id);
+    return ids;
+  }
+  function delivEl(d) {
+    const lines = d.lines || [], n = Math.max(num(d.photoCount), picsOfDeliv(d).length);
+    const names = lines.slice(0, 2).map(l => fmt(l.qty) + (l.unit ? ' ' + l.unit : '') + ' ' + l.name);
+    if (lines.length > 2) names.push(trf('{0} more', fmt(lines.length - 2)));
+    return el('button', { type: 'button', class: 'req dv', 'data-deliv': d.id }, [
+      el('span', { class: 'req-main' }, [
+        el('strong', { text: d.vendor || (d.po ? trf('PO {0}', d.po) : 'Delivery') }),
+        el('span', { text: [fmtStamp(d.at), d.vendor && d.po ? trf('PO {0}', d.po) : '', d.signedBy ? trf('Signed by {0}', d.signedBy) : ''].filter(Boolean).join(' · ') }),
+        names.length ? el('span', { text: names.join(' · ') }) : null
+      ]),
+      el('span', { class: 'req-side' }, [
+        n ? el('span', { class: 'pill s-ordered', text: trf(n === 1 ? '{0} picture' : '{0} pictures', fmt(n)) }) : null,
+        d.wait ? el('span', { class: 'pill s-wait', text: 'Waiting to send' }) : null
+      ])
+    ]);
+  }
+  // Deliveries are shown in folded groups, by day, by vendor or by PO, so the screen stays short however many there
+  // are. The newest group starts open, and a search opens every group it finds something in.
+  function dvGroup() {
+    if (S.dvGroup) return S.dvGroup;
+    const k = kept('mm-dv-group');
+    return k === 'vendor' || k === 'po' ? k : 'day';
+  }
+  function renderDeliveries() {
+    const words = S.dvQ.trim().toLowerCase().split(/\s+/).filter(Boolean), g = dvGroup(), t = today();
+    const all = Array.from(S.deliveries.values()).sort((a, b) => num(b.at) - num(a.at));
+    const shown = !words.length ? all : all.filter(d => {
+      const hay = ((d.vendor || '') + ' ' + (d.po || '') + ' ' + (d.signedBy || '') + ' ' + (d.note || '') + ' ' + (d.lines || []).map(l => l.name).join(' ')).toLowerCase();
+      return words.every(w => hay.includes(w));
+    });
+    $('#dv-group').value = g;
+    const groups = new Map();
+    for (const d of shown) {
+      const day = isoOf(d.at);
+      const key = g === 'vendor' ? clean(d.vendor).toLowerCase() : g === 'po' ? clean(d.po).toLowerCase() : day;
+      let x = groups.get(key);
+      if (!x) {
+        x = { key: key, rows: [], pics: 0,
+          label: g === 'vendor' ? (clean(d.vendor) || tr('No vendor')) : g === 'po' ? (clean(d.po) ? trf('PO {0}', clean(d.po)) : tr('No PO'))
+            : day === t ? trf('Today, {0}', fmtLongDay(day)) : fmtLongDay(day) + (day.slice(0, 4) !== t.slice(0, 4) ? ' ' + day.slice(0, 4) : '') };
+        groups.set(key, x);
+      }
+      x.rows.push(d);
+      x.pics += Math.max(num(d.photoCount), picsOfDeliv(d).length);
+    }
+    const list = Array.from(groups.values());      // by day and by PO: newest first, the order they were met in
+    if (g === 'vendor') list.sort((a, b) => (Number(!a.key) - Number(!b.key)) || collator.compare(a.label, b.label));
+    const kids = [];
+    list.forEach((x, i) => {
+      const id = g + '|' + x.key, set = S.dvOpen.get(id);
+      const open = words.length > 0 || (set == null ? i === 0 : set);
+      kids.push(el('button', { type: 'button', class: 'dv-group', 'aria-expanded': String(open), 'data-group': id }, [
+        el('span', { class: 'dv-name' }, document.createTextNode(x.label)),
+        el('span', { class: 'dv-n' }, document.createTextNode([trf(x.rows.length === 1 ? '{0} delivery' : '{0} deliveries', fmt(x.rows.length)),
+          x.pics ? trf(x.pics === 1 ? '{0} picture' : '{0} pictures', fmt(x.pics)) : ''].filter(Boolean).join(' · ')))
+      ]));
+      if (open) for (const d of x.rows.slice(0, 200)) kids.push(delivEl(d));
+    });
+    const box = $('#delivs');
+    if (!S.itemsSeen) box.replaceChildren(el('div', { class: 'empty' }, el('strong', { text: 'Loading deliveries' })));
+    else if (!shown.length) box.replaceChildren(el('div', { class: 'empty' }, el('strong', { text: all.length ? 'No deliveries match' : 'No deliveries yet' })));
+    else box.replaceChildren(...kids);
+    $('#deliv-count').textContent = !S.itemsSeen || !all.length ? ''
+      : shown.length === all.length ? trf(all.length === 1 ? '{0} delivery.' : '{0} deliveries.', fmt(all.length))
+        : trf('Showing {0} of {1} deliveries.', fmt(shown.length), fmt(all.length));
+    $('#deliv-older').hidden = !S.itemsSeen || !!OLDER.end.deliveries;
+  }
+  const DV = { id: '', run: 0 };
+  function openDeliv(id) {
+    const d = S.deliveries.get(id);
+    if (!d || !can('recv')) return;
+    DV.id = id;
+    const run = ++DV.run;
+    $('#deliv-heading').textContent = d.vendor || tr('Delivery');
+    const meta = [
+      [tr('Received'), fmtStamp(d.at)], [tr('PO number'), d.po], [tr('Signed by'), d.signedBy], [tr('Logged by'), d.byName], [tr('Notes'), d.note]
+    ].filter(m => m[1]);
+    const body = [el('dl', { class: 'dv-meta' }, meta.map(m => [el('dt', {}, document.createTextNode(m[0])), el('dd', {}, document.createTextNode(m[1]))]).reduce((a, b) => a.concat(b), []))];
+    if (d.wait) body.push(el('span', { class: 'pill s-wait', text: 'Waiting to send' }));
+    if ((d.lines || []).length) {
+      body.push(el('div', { class: 'dv-lines', role: 'list' }, d.lines.map(l => {
+        const r = l.requestId ? S.requests.get(l.requestId) : null;
+        return el('div', { class: 'ls-row', role: 'listitem' }, [
+          el('div', { class: 'req-main' }, [el('strong', { text: l.name || '' }), r && r.byName ? el('span', { text: trf('Requested by {0}', r.byName) }) : null]),
+          el('span', { class: 'num rv-amt', text: fmt(l.qty) }),
+          el('span', { class: 'unit', text: l.unit || '' })
+        ]);
+      })));
+    }
+    const ids = picsOfDeliv(d), grid = el('div', { class: 'pics' });
+    for (const pid of ids) {
+      const cell = el('button', { type: 'button', class: 'pic', 'data-photo': pid, 'aria-label': 'Picture' });
+      grid.append(cell);
+      photoUrl(pid).then(u => { if (DV.run === run) cell.replaceChildren(el('img', { src: u, alt: '' })); })
+        .catch(() => { if (DV.run === run) cell.replaceChildren(el('span', { text: 'No service' })); });
+    }
+    if (ids.length) body.push(grid);
+    $('#dv-body').replaceChildren(...body);
+    openDialog($('#dlg-deliv'));
+    $('#deliv-heading').focus();
+  }
+  $('#delivs').addEventListener('click', ev => {
+    const g = ev.target.closest('[data-group]');
+    if (g) { S.dvOpen.set(g.dataset.group, g.getAttribute('aria-expanded') !== 'true'); schedule(); return; }
+    const b = ev.target.closest('[data-deliv]');
+    if (b) openDeliv(b.dataset.deliv);
+  });
+  $('#dv-group').addEventListener('change', ev => {
+    const v = ev.target.value;
+    S.dvGroup = v === 'vendor' || v === 'po' ? v : 'day';
+    keep('mm-dv-group', S.dvGroup);
+    schedule();
+  });
+  $('#dv-body').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-photo]');
+    if (!b || !PHOTOS.has(b.dataset.photo)) return;
+    $('#photo-img').src = PHOTOS.get(b.dataset.photo);
+    openDialog($('#dlg-photo'));
+  });
+  $('#dlg-photo').addEventListener('click', ev => { if (!ev.target.closest('a')) closeDialog($('#dlg-photo')); });
+  $('#dv-q').addEventListener('input', ev => { S.dvQ = ev.target.value; schedule(); });
+  $('#deliv-older').addEventListener('click', ev => loadOlder('deliveries', ev.currentTarget));
+  $('#log-older').addEventListener('click', ev => loadOlder('log', ev.currentTarget));
+  $('#act-seg').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-tab]');
+    if (!b) return;
+    S.actTab = b.dataset.tab === 'deliv' ? 'deliv' : 'log';
+    schedule();
+  });
+
+  /* ---------- what is waiting to be sent ---------- */
+
+  function renderOut() {
+    const chip = $('#out-chip');
+    const wait = OUT.ops.filter(o => o.state === 'wait').length, stuck = OUT.ops.length - wait;
+    chip.hidden = !S.me || !(wait + stuck);
+    chip.textContent = stuck ? trf('{0} not sent', fmt(stuck)) : trf('{0} waiting', fmt(wait));
+    chip.classList.toggle('bad', stuck > 0);
+    if ($('#dlg-out').open) renderOutList();
+  }
+  function renderOutList() {
+    const rows = OUT.ops.slice().sort((a, b) => num(a.seq) - num(b.seq));
+    const kids = rows.map(o => {
+      const stuck = o.state === 'stuck';
+      const row = el('div', { class: 'orow', role: 'listitem' }, [
+        el('div', { class: 'u-main' }, [
+          el('strong', {}, document.createTextNode(opLabel(o))),
+          el('span', {}, document.createTextNode([fmtStamp(o.at), stuck ? tr(explain({ code: o.why, info: o.info })) : ''].filter(Boolean).join(' · ')))
+        ]),
+        el('span', { class: 'pill ' + (stuck ? 's-locked' : 's-wait'), text: stuck ? 'Not sent' : 'Waiting to send' })
+      ]);
+      if (stuck && OUT.confirm === o.id) {
+        row.append(el('div', { class: 'confirm' }, [
+          el('p', { text: 'Throw this change away?' }),
+          el('button', { type: 'button', class: 'btn danger', 'data-out': 'drop-yes', 'data-id': o.id, text: 'Throw away' }),
+          el('button', { type: 'button', class: 'btn', 'data-out': 'drop-no', 'data-id': o.id, text: 'Keep it' })
+        ]));
+      } else if (stuck) {
+        row.append(el('div', { class: 'req-act' }, [
+          el('button', { type: 'button', class: 'btn small issue', 'data-out': 'retry', 'data-id': o.id, text: 'Try again' }),
+          el('button', { type: 'button', class: 'btn small quiet', 'data-out': 'drop', 'data-id': o.id, text: 'Throw away' })
+        ]));
+      }
+      return row;
+    });
+    if (!kids.length) kids.push(el('div', { class: 'empty' }, el('strong', { text: 'Nothing is waiting' })));
+    $('#out-list').replaceChildren(...kids);
+    $('#out-send').hidden = !OUT.ops.some(o => o.state === 'wait');
+    $('#out-signout').hidden = !OUT.signout;
+  }
+  $('#out-chip').addEventListener('click', () => { OUT.signout = false; OUT.confirm = ''; renderOutList(); openDialog($('#dlg-out')); });
+  $('#out-send').addEventListener('click', () => { kick(true); syncNow(); toast(S.online ? 'Sending.' : 'No service yet. It sends by itself when there is.'); });
+  $('#out-list').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-out]');
+    if (!b || b.disabled || !STORE) return;
+    const o = OUT.ops.find(x => x.id === b.dataset.id), what = b.dataset.out;
+    if (!o) return;
+    if (what === 'drop') { OUT.confirm = o.id; renderOutList(); return; }
+    if (what === 'drop-no') { OUT.confirm = ''; renderOutList(); return; }
+    b.disabled = true;
+    try {
+      if (what === 'retry') {
+        o.state = 'wait'; delete o.why; delete o.info;
+        await STORE.outPut(o);
+        kick(true);
+      } else if (what === 'drop-yes') {
+        // a delivery that is thrown away takes its pictures with it
+        const also = o.fn === 'mm_delivery_save' ? OUT.ops.filter(x => x.kind === 'photo' && x.args && x.args.p_delivery === o.args.p_id) : [];
+        for (const x of [o].concat(also)) { await STORE.outDel(x.id, x.pix || null); opGone(x.id); }
+        OUT.confirm = '';
+      }
+    } catch (e) {
+      toast('This phone could not save. Try again.');
+    }
+    rebuild();
+    schedule();
+    renderOutList();
+  });
+
   /* ---------- settings: account, language, users ---------- */
 
   const ROLES = { admin: 'Admin', material: 'Material manager', gf: 'General foreman', foreman: 'Foreman', other: 'Other' };
-  const ALL_PERMS = ['inv', 'inv_edit', 'log', 'req', 'req_make', 'req_manage'];
+  const ALL_PERMS = ['inv', 'inv_edit', 'log', 'req', 'req_make', 'req_manage', 'plan', 'plan_edit', 'recv'];
   // What a role starts with when an account is made. The admin can then tick or untick anything.
-  const ROLE_PERMS = { admin: ALL_PERMS, material: ALL_PERMS, gf: ['inv', 'req', 'req_make'], foreman: ['inv', 'req', 'req_make'], other: [] };
+  // A foreman sends material lists and sees his own. A general foreman also plans the look-ahead.
+  const ROLE_PERMS = { admin: ALL_PERMS, material: ALL_PERMS, gf: ['inv', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
   const U = { id: null };     // open user dialog (null id = new)
 
   function renderSettings() {
     $('#me-name').textContent = S.me ? S.me.name : '';
     $('#me-role').textContent = S.me ? [tr(ROLES[S.me.role] || ''), S.me.username].filter(Boolean).join(' · ') : '';
     for (const b of $('#lang-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
-    const exp = { inventory: can('inv'), activity: can('log'), requests: can('req') || can('req_make') };
+    const exp = { inventory: can('inv'), activity: can('log'), requests: can('plan'), deliveries: can('recv') };
     for (const k of Object.keys(exp)) $('#exp-' + k).hidden = !exp[k];
-    $('#card-export').hidden = !exp.inventory && !exp.activity && !exp.requests;
+    $('#card-export').hidden = !exp.inventory && !exp.activity && !exp.requests && !exp.deliveries;
     const admin = isAdmin();
+    $('#card-backup').hidden = !admin;
+    if (!admin) $('#backup-state').textContent = '';
     $('#card-site').hidden = !admin;
     $('#card-users').hidden = !admin;
     $('#card-mail').hidden = !admin || !S.mail;
@@ -3609,11 +5224,17 @@
       busy(form, false);
     }
   });
-  $('#btn-signout').addEventListener('click', async () => {
+  async function signOutNow() {
     const t = S.token;
     signedOut('');
     try { await rpc('mm_logout', { p_token: t }); } catch (e) { /* this device is signed out either way */ }
+  }
+  $('#btn-signout').addEventListener('click', () => {
+    // Changes still waiting stay on this phone and go out when the same person signs in again. They are shown first.
+    if (OUT.ops.length) { OUT.signout = true; OUT.confirm = ''; renderOutList(); openDialog($('#dlg-out')); return; }
+    signOutNow();
   });
+  $('#out-signout').addEventListener('click', signOutNow);
   $('#site-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const form = ev.currentTarget;
@@ -3632,7 +5253,7 @@
   /* ---------- events ---------- */
 
   $('#q').addEventListener('input', ev => { S.q = ev.target.value; schedule(); });
-  $('#f-section').addEventListener('change', ev => { S.section = ev.target.value; schedule(); });
+  $('#f-section').addEventListener('change', ev => { S.section = ev.target.value; S.area = ''; schedule(); });
   $('#f-sort').addEventListener('change', ev => {
     const p = ev.target.value.split(':');
     S.sort = p[0]; S.dir = Number(p[1]) || 1;
@@ -3667,7 +5288,7 @@
     const b = ev.target.closest('[data-act]');
     if (!b || b.disabled) return;
     if (b.dataset.act === 'edit') openItem(b.dataset.id);
-    else if (b.dataset.act === 'request') openReq(null, S.items.get(b.dataset.id));
+    else if (b.dataset.act === 'request') openList(S.items.get(b.dataset.id));
     else openTxn(b.dataset.id, b.dataset.act);
   });
   $('#btn-add').addEventListener('click', () => openItem(null));
@@ -3680,8 +5301,8 @@
     if (!entry) return;
     b.disabled = true;
     try {
-      await undoEntry(entry);
-      toast(trf('Undone. {0} is back to its earlier count.', entry.itemName || tr('The material')));
+      const out = await undoEntry(entry);
+      toast(trf('Undone. {0} is back to its earlier count.', entry.itemName || tr('The material')), out && out.queued);
     } catch (e) {
       b.disabled = false;
       toast(explain(e));
@@ -3770,6 +5391,31 @@
       history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
     }
   } catch (e) { /* the address is a convenience */ }
+
+  /* ---------- opening with no service: the app's own files are kept on the phone (sw.js) ---------- */
+
+  function keepShell() {
+    if (!('serviceWorker' in navigator) || !VERSION || !/^https?:$/.test(location.protocol)) return;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+    // The background sender found the app open: the app sends, so nothing goes twice.
+    navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.type === 'flush') { kick(true); syncNow(); } });
+    // Once the page has loaded everything it uses, the worker is told what to keep.
+    const tell = () => {
+      // must: the page and its own scripts. extra: everything else it used, kept when it can be.
+      const must = new Set(['index.html']);
+      for (const n of document.querySelectorAll('script[src]')) if (n.src.indexOf(location.origin + '/') === 0) must.add(n.src);
+      const extra = new Set(['./', 'manifest.json', 'assets/magnum-logo-horizontal-blue.png', 'assets/magnum-logo-horizontal-white.png',
+        'assets/icon-192.png', 'assets/icon-512.png', 'assets/apple-touch-icon.png']);
+      for (const n of document.querySelectorAll('script[src], link[rel~="stylesheet"][href], link[rel~="icon"][href], link[rel~="manifest"][href], img[src]')) extra.add(n.src || n.href);
+      try { for (const e of performance.getEntriesByType('resource')) if (e.initiatorType !== 'fetch' && e.initiatorType !== 'xmlhttprequest') extra.add(e.name); } catch (e) { /* the list above is enough to open */ }
+      const keepable = u => u && !/supabase\.co|version\.json|sw\.js|^data:|^blob:/.test(u);
+      navigator.serviceWorker.ready.then(reg => {
+        if (reg.active) reg.active.postMessage({ type: 'shell', version: VERSION, urls: Array.from(must).filter(keepable), extra: Array.from(extra).filter(keepable) });
+      }).catch(() => {});
+    };
+    if (document.readyState === 'complete') setTimeout(tell, 3000); else window.addEventListener('load', () => setTimeout(tell, 3000));
+  }
+  keepShell();
 
   if (VIEWS.indexOf(location.hash.slice(1)) >= 0) S.view = location.hash.slice(1);
   S.pendingCode = codeInHash();

@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.142411">
+<meta name="mm-version" content="20261211.151313">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.142411"></script>
+<script defer src="config.js?v=20261211.151313"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -586,6 +586,70 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 .pill.s-received { background: var(--ok-soft); color: var(--ok); }
 .pill.s-off { background: var(--surface-2); color: var(--muted); }
 .pill.s-locked { background: var(--bad-soft); color: var(--bad); }
+.pill.s-wait { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Material lists, review, receiving */
+.req[data-status="filled"] { border-left-color: var(--ok); }
+.req[data-status="cancelled"] { border-left-color: var(--line); }
+.req[data-status="cancelled"] .req-main strong, .req[data-status="cancelled"] .req-qty { color: var(--muted); text-decoration: line-through; }
+.req-main .req-same { color: var(--warn); font-weight: 600; }
+.req-list { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: end; margin-top: 12px; padding: 0 2px; }
+.req-list:first-child { margin-top: 0; }
+.req-list .req-main strong { font: 700 19px/1.2 var(--font-display); letter-spacing: .04em; text-transform: uppercase; }
+.req-list .req-act { grid-column: auto; justify-content: flex-end; align-items: center; }
+.ls-qty, .rv-qty, .cut-why { min-height: 38px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.ls-qty, .rv-qty { width: 86px; text-align: right; }
+.confirm .cut-why { flex: 1 1 100%; width: 100%; }
+.more-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.sub-h { margin: 0; font: 600 15px/1.2 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.d-body { display: grid; gap: 14px; padding: 18px 20px 16px; }
+.d-body form, .d-body .d-body { padding: 0; }
+.d-list { border: 1px solid var(--line); border-radius: var(--radius); max-height: 38vh; overflow: auto; overscroll-behavior: contain; }
+.d-list:empty { display: none; }
+.ls-row, .rv-row { display: grid; gap: 8px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line); }
+.ls-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.rv-row { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.ls-row:first-child, .rv-row:first-child { border-top: 0; }
+.ls-row .btn.x { min-width: 34px; padding: 0; font-size: 20px; line-height: 1; }
+.ls-row .unit, .rv-row .unit { min-width: 2.4em; font-size: 12px; font-weight: 600; color: var(--muted); }
+.rv-tick { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.rv-amt { font-weight: 700; text-align: right; }
+.d-none { margin: 0; padding: 14px 10px; text-align: center; font-size: 14px; color: var(--muted); }
+.entry { display: grid; grid-template-columns: minmax(0, 1fr) 86px 96px; gap: 8px; align-items: end; }
+.entry .f { display: grid; gap: 4px; min-width: 0; }
+.entry .wide { grid-column: 1 / -1; }
+.entry label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.entry input { width: 100%; min-height: 38px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.entry input.up { text-transform: uppercase; }
+.entry .btn { grid-column: 1 / -1; }
+.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.pics:empty { display: none; }
+.pic { position: relative; display: grid; place-items: center; aspect-ratio: 3 / 4; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); font-size: 12px; color: var(--muted); }
+.pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic .btn { position: absolute; top: 4px; right: 4px; min-width: 32px; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; }
+button.pic { cursor: zoom-in; }
+button.req.dv { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; border-left-color: var(--accent); }
+button.req.dv:hover { background: var(--surface-2); }
+.dv-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.dv-meta dt { font-size: 13px; font-weight: 600; color: var(--muted); }
+.dv-meta dd { margin: 0; overflow-wrap: anywhere; }
+#dlg-photo { width: auto; max-width: calc(100vw - 16px); background: #000; border: 0; }
+#dlg-photo img { display: block; max-width: 100%; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); margin: 0 auto; }
+.state { margin: 0; min-height: 1.4em; font-size: 14px; color: var(--muted); }
+.out-chip { background: var(--warn-soft); border-color: var(--warn-soft); color: var(--warn); font-weight: 700; white-space: nowrap; }
+.out-chip.bad { background: var(--bad-soft); border-color: var(--bad-soft); color: var(--bad); }
+.orow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.orow:first-child { border-top: 0; }
+.orow > .confirm, .orow > .req-act { grid-column: 1 / -1; }
+.out-list { max-height: 52vh; overflow: auto; overscroll-behavior: contain; }
+.out-list > .empty { padding: 20px; }
+.dv-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; margin-top: 6px; padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: var(--ink); text-align: left; cursor: pointer; }
+.dv-group:first-child { margin-top: 0; }
+.dv-group::before { content: '\203A'; align-self: center; font-size: 20px; line-height: 1; color: var(--muted); transition: transform .15s ease; }
+.dv-group[aria-expanded="true"]::before { transform: rotate(90deg); }
+.dv-name { font: 700 17px/1.2 var(--font-display); letter-spacing: .05em; text-transform: uppercase; overflow-wrap: anywhere; }
+.dv-n { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.area-label img { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
 
 /* Settings */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; align-items: start; }
@@ -851,7 +915,9 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   .tile { padding: 8px 6px 8px 9px; border-left-width: 3px; }
   .tile .n { font-size: 24px; }
   .tile .l { font-size: 12px; white-space: nowrap; }
-  .toolbar.stick { margin: -6px -16px; padding: 6px 16px; }
+  .toolbar.stick { flex-wrap: wrap; margin: -6px -16px; padding: 6px 16px; }
+  .toolbar.stick .search { flex: 3 1 160px; }
+  .toolbar.stick > .btn { flex: 1 1 auto; }
   .chips { flex-wrap: nowrap; margin: 0 -16px; padding: 1px 16px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .chips::-webkit-scrollbar { display: none; }
   .chip-btn { flex: 0 0 auto; }
@@ -863,6 +929,10 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   .bnav-scan-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .req { padding: 12px 14px; }
   .req-act .btn { flex: 1 1 calc(50% - 3px); min-height: 42px; }
+  .req-list .req-act .btn { flex: 0 0 auto; min-height: 34px; }
+  .entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ls-qty, .rv-qty { width: 74px; }
+  .top-tools > .out-chip { padding: 0 10px; }
   .urow { grid-template-columns: minmax(0, 1fr) auto; }
   .urow .u-tags { grid-column: 1; grid-row: 2; justify-content: flex-start; }
   .urow .btn { grid-column: 2; grid-row: 1 / span 2; }
@@ -970,6 +1040,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
     <a class="tab" id="tab-settings" href="#settings">Settings</a>
   </nav>
   <div class="top-tools">
+    <button type="button" class="btn out-chip" id="out-chip" hidden></button>
     <button type="button" class="btn scan-top" data-scan>
       <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 9h2v2H9zM13 9h2v2h-2zM9 13h2v2H9zM13 13h2v2h-2z"/></svg>
       Scan
@@ -996,6 +1067,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
           <input id="q" type="search" placeholder="Search material, type or section" autocomplete="off" enterkeyhint="search">
         </div>
         <button type="button" class="btn" id="btn-requests" hidden>Requests<span class="badge" id="req-open-n" hidden></span></button>
+        <button type="button" class="btn" id="btn-recv" hidden><span class="lf">Receive delivery</span><span class="ls">Delivery</span></button>
         <button type="button" class="btn primary" id="btn-add" hidden><span class="lf">Add material</span><span class="ls">Add</span></button>
       </div>
       <div class="toolbar filters">
@@ -1003,6 +1075,8 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
           <label class="sr" for="f-section">Section</label>
           <select id="f-section"><option value="">All sections</option></select>
         </div>
+        <button type="button" class="btn primary" id="btn-place" hidden>Put material here</button>
+        <button type="button" class="btn" id="btn-area" hidden>Section QR</button>
         <div class="sel only-cards">
           <label class="sr" for="f-sort">Sort by</label>
           <select id="f-sort">
@@ -1034,6 +1108,11 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   </section>
 
   <section class="view" id="view-activity" aria-labelledby="tab-activity" hidden>
+    <div class="seg" id="act-seg" role="group" aria-label="Activity or deliveries" hidden>
+      <button type="button" data-tab="log" aria-pressed="true">Activity</button>
+      <button type="button" data-tab="deliv" aria-pressed="false">Deliveries</button>
+    </div>
+    <div class="view" id="act-log">
     <div class="toolbar stick">
       <div class="search">
         <label class="sr" for="log-q">Search activity</label>
@@ -1053,6 +1132,29 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
     </div>
     <p class="count" id="log-count"></p>
     <div class="log" id="log" role="list"></div>
+    <div class="more-row"><button type="button" class="btn" id="log-older" hidden>Show older</button></div>
+    </div>
+    <div class="view" id="act-deliv" hidden>
+    <div class="toolbar stick">
+      <div class="search">
+        <label class="sr" for="dv-q">Search deliveries</label>
+        <input id="dv-q" type="search" placeholder="Search vendor, PO, person or material" autocomplete="off" enterkeyhint="search">
+      </div>
+      <div class="sel">
+        <label class="sr" for="dv-group">Group by</label>
+        <select id="dv-group">
+          <option value="day">By day</option>
+          <option value="vendor">By vendor</option>
+          <option value="po">By PO</option>
+        </select>
+      </div>
+      <button type="button" class="btn" id="deliv-export">Export</button>
+      <button type="button" class="btn primary" id="btn-recv2"><span class="lf">Receive delivery</span><span class="ls">Receive</span></button>
+    </div>
+    <p class="count" id="deliv-count"></p>
+    <div class="reqs" id="delivs"></div>
+    <div class="more-row"><button type="button" class="btn" id="deliv-older" hidden>Show older</button></div>
+    </div>
   </section>
 
   <section class="view" id="view-requests" aria-labelledby="tab-requests" hidden>
@@ -1071,10 +1173,22 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
           <option value="all">All dates</option>
         </select>
       </div>
-      <button type="button" class="btn primary" id="btn-request" hidden><span class="lf">Request material</span><span class="ls">Request</span></button>
+      <div class="sel grow">
+        <label class="sr" for="req-group">Group by</label>
+        <select id="req-group">
+          <option value="list">By list</option>
+          <option value="material">By material</option>
+          <option value="date">By date needed</option>
+        </select>
+      </div>
+      <button type="button" class="btn primary" id="btn-request" hidden><span class="lf">New material list</span><span class="ls">New list</span></button>
     </div>
     <p class="count" id="req-count"></p>
     <div class="reqs" id="reqs" role="list"></div>
+    <div class="more-row">
+      <button type="button" class="btn" id="req-more" hidden>Show more</button>
+      <button type="button" class="btn" id="req-older" hidden>Show older</button>
+    </div>
   </section>
 
   <section class="view" id="view-plan" aria-labelledby="tab-plan" hidden>
@@ -1111,7 +1225,15 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
           <button type="button" class="btn" id="exp-inventory">Inventory as Excel</button>
           <button type="button" class="btn" id="exp-requests">Look-ahead as Excel</button>
           <button type="button" class="btn" id="exp-activity">Activity as CSV</button>
+          <button type="button" class="btn" id="exp-deliveries">Deliveries as Excel</button>
         </div>
+      </div>
+      <div class="card" id="card-backup" hidden>
+        <h2>Backup</h2>
+        <div class="card-row">
+          <button type="button" class="btn" id="btn-backup">Download backup</button>
+        </div>
+        <p class="state" id="backup-state" role="status"></p>
       </div>
       <div class="card" id="card-site" hidden>
         <h2>Job</h2>
@@ -1295,7 +1417,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 
 <dialog id="dlg-req" aria-labelledby="req-heading">
   <form id="req-form" novalidate>
-    <h2 id="req-heading" tabindex="-1">New request</h2>
+    <h2 id="req-heading" tabindex="-1">Change line</h2>
     <div class="fields">
       <div class="f wide">
         <div class="seg" id="rq-kind" role="group" aria-label="Type">
@@ -1323,13 +1445,17 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
         <label for="rq-note">Where it goes or other notes</label>
         <input id="rq-note" type="text" maxlength="300" autocomplete="off">
       </div>
+      <div class="f wide" id="rq-why-wrap" hidden>
+        <label for="rq-why">Reason for the change</label>
+        <input id="rq-why" type="text" maxlength="200" autocomplete="off">
+      </div>
     </div>
     <p class="after" id="rq-stock" hidden></p>
     <p class="err" id="req-err" role="alert" hidden></p>
     <div class="d-foot">
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
-      <button type="submit" class="btn primary" id="req-save">Send request</button>
+      <button type="submit" class="btn primary" id="req-save">Save</button>
     </div>
   </form>
 </dialog>
@@ -1432,6 +1558,231 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   </form>
 </dialog>
 
+<dialog id="dlg-list" aria-labelledby="list-heading">
+  <form id="list-form" novalidate>
+    <h2 id="list-heading" tabindex="-1">Material list</h2>
+    <div class="fields">
+      <div class="f wide">
+        <label for="ls-needed">Needed by</label>
+        <input id="ls-needed" type="date" required>
+      </div>
+      <div class="f wide">
+        <label for="ls-note">Where it goes or other notes</label>
+        <input id="ls-note" type="text" maxlength="300" autocomplete="off">
+      </div>
+    </div>
+    <div class="d-list" id="ls-lines" role="list"></div>
+    <div class="entry">
+      <div class="f wide">
+        <div class="seg" id="ls-kind" role="group" aria-label="Type">
+          <button type="button" data-kind="material" aria-pressed="true">Material</button>
+          <button type="button" data-kind="equipment" aria-pressed="false">Equipment</button>
+        </div>
+      </div>
+      <div class="f wide">
+        <label for="ls-name" id="ls-name-label">Material</label>
+        <input id="ls-name" class="up" type="text" maxlength="140" autocomplete="off" enterkeyhint="next">
+      </div>
+      <div class="f">
+        <label for="ls-qty">Quantity</label>
+        <input id="ls-qty" class="num" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done">
+      </div>
+      <div class="f">
+        <label for="ls-unit">Unit</label>
+        <input id="ls-unit" class="up" type="text" list="req-unit-list" maxlength="20" autocomplete="off">
+      </div>
+      <button type="button" class="btn" id="ls-add">Add to list</button>
+    </div>
+    <p class="after" id="ls-stock" hidden></p>
+    <p class="err" id="list-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="submit" class="btn primary" id="list-save">Send list</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-fill" aria-labelledby="fill-heading">
+  <form id="fill-form" novalidate>
+    <div>
+      <h2 id="fill-heading" tabindex="-1">From the yard</h2>
+      <p class="d-item" id="fill-item"></p>
+    </div>
+    <div class="fields">
+      <div class="f wide">
+        <label for="fl-qty">Quantity handed out</label>
+        <input id="fl-qty" class="num" type="number" inputmode="decimal" min="0" step="any" required>
+      </div>
+    </div>
+    <p class="after" id="fill-have"></p>
+    <p class="err" id="fill-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Hand out</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-recv" aria-labelledby="recv-heading">
+  <form id="recv-form" novalidate>
+    <h2 id="recv-heading" tabindex="-1">Receive delivery</h2>
+    <div class="scan-actions">
+      <button type="button" class="btn primary" id="rv-shoot">Take picture</button>
+      <button type="button" class="btn" id="rv-pick">Add from photos</button>
+    </div>
+    <div class="pics" id="rv-pics"></div>
+    <div class="fields">
+      <div class="f">
+        <label for="rv-vendor">Vendor</label>
+        <input id="rv-vendor" type="text" list="vendor-list" maxlength="80" autocomplete="off">
+      </div>
+      <div class="f">
+        <label for="rv-po">PO number</label>
+        <input id="rv-po" type="text" maxlength="60" autocomplete="off">
+      </div>
+      <div class="f">
+        <label for="rv-signed">Signed for by</label>
+        <input id="rv-signed" type="text" list="who-list" maxlength="60" autocomplete="off" required>
+      </div>
+      <div class="f">
+        <label for="rv-at">Received at</label>
+        <input id="rv-at" type="datetime-local" required>
+      </div>
+      <div class="f wide">
+        <label for="rv-note">Notes</label>
+        <input id="rv-note" type="text" maxlength="300" autocomplete="off">
+      </div>
+    </div>
+    <h3 class="sub-h">On order</h3>
+    <div class="search">
+      <label class="sr" for="rv-find">Search what is on order</label>
+      <input id="rv-find" type="search" class="inp" placeholder="Search material, PO or person" autocomplete="off" enterkeyhint="search">
+    </div>
+    <div class="d-list" id="rv-lines" role="list"></div>
+    <p class="d-none" id="rv-none" hidden></p>
+    <p class="state" id="rv-more" hidden></p>
+    <h3 class="sub-h">Not on a request</h3>
+    <div class="d-list" id="rv-extra" role="list"></div>
+    <div class="entry">
+      <div class="f wide">
+        <div class="seg" id="rv-kind" role="group" aria-label="Type">
+          <button type="button" data-kind="material" aria-pressed="true">Material</button>
+          <button type="button" data-kind="equipment" aria-pressed="false">Equipment</button>
+        </div>
+      </div>
+      <div class="f wide">
+        <label for="rv-name" id="rv-name-label">Material</label>
+        <input id="rv-name" class="up" type="text" maxlength="140" autocomplete="off" enterkeyhint="next">
+      </div>
+      <div class="f">
+        <label for="rv-qty">Quantity</label>
+        <input id="rv-qty" class="num" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done">
+      </div>
+      <div class="f">
+        <label for="rv-unit">Unit</label>
+        <input id="rv-unit" class="up" type="text" list="req-unit-list" maxlength="20" autocomplete="off">
+      </div>
+      <button type="button" class="btn" id="rv-add">Add</button>
+    </div>
+    <p class="err" id="recv-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save delivery</button>
+    </div>
+    <input class="sr" id="rv-cam" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+    <input class="sr" id="rv-file" type="file" accept="image/*" multiple tabindex="-1" aria-hidden="true">
+  </form>
+</dialog>
+
+<dialog id="dlg-deliv" aria-labelledby="deliv-heading">
+  <div class="d-body">
+    <h2 id="deliv-heading" tabindex="-1">Delivery</h2>
+    <div class="d-body" id="dv-body"></div>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-photo" aria-label="Picture">
+  <img id="photo-img" alt="">
+</dialog>
+
+<dialog id="dlg-area" aria-labelledby="area-heading">
+  <form id="area-form" novalidate>
+    <h2 id="area-heading" tabindex="-1">Section QR code</h2>
+    <div class="fields">
+      <div class="f wide">
+        <label for="ar-name">Section</label>
+        <input id="ar-name" class="up" type="text" list="section-list" maxlength="30" autocomplete="off">
+      </div>
+    </div>
+    <div class="area-label" id="ar-box" hidden><img id="ar-img" alt="QR label"></div>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="submit" class="btn primary">Save label</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-place" aria-labelledby="place-heading">
+  <div class="d-body">
+    <h2 id="place-heading" tabindex="-1"></h2>
+    <div class="assign">
+      <label class="sr" for="pl-q">Search materials</label>
+      <input class="inp" id="pl-q" type="search" placeholder="Search materials" autocomplete="off" enterkeyhint="search">
+      <div class="pick" id="pl-list"></div>
+    </div>
+    <p class="err" id="pl-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlg-dx" aria-labelledby="dx-heading">
+  <form id="dx-form" novalidate>
+    <h2 id="dx-heading" tabindex="-1">Deliveries as Excel</h2>
+    <div class="fields">
+      <div class="f">
+        <label for="dx-from">From</label>
+        <input id="dx-from" type="date" required>
+      </div>
+      <div class="f">
+        <label for="dx-to">To</label>
+        <input id="dx-to" type="date" required>
+      </div>
+      <label class="check wide"><input id="dx-pics" type="checkbox" checked><span>With the pictures</span></label>
+    </div>
+    <p class="state" id="dx-state" role="status"></p>
+    <p class="err" id="dx-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save file</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-out" aria-labelledby="out-heading">
+  <div class="d-body">
+    <h2 id="out-heading" tabindex="-1">Waiting to send</h2>
+    <div class="out-list" id="out-list" role="list"></div>
+    <div class="d-foot">
+      <button type="button" class="btn danger" id="out-signout" hidden>Sign out anyway</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="button" class="btn primary" id="out-send" hidden>Send now</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlg-user" aria-labelledby="user-heading">
   <form id="user-form" novalidate autocomplete="off">
     <h2 id="user-heading" tabindex="-1">Add user</h2>
@@ -1463,8 +1814,11 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
         <label class="check"><input type="checkbox" value="inv_edit"><span>Issue, receive and edit materials</span></label>
         <label class="check"><input type="checkbox" value="log"><span>See activity</span></label>
         <label class="check"><input type="checkbox" value="req"><span>See all requests</span></label>
-        <label class="check"><input type="checkbox" value="req_make"><span>Request material</span></label>
-        <label class="check"><input type="checkbox" value="req_manage"><span>Mark requests ordered and received</span></label>
+        <label class="check"><input type="checkbox" value="req_make"><span>Send material lists</span></label>
+        <label class="check"><input type="checkbox" value="req_manage"><span>Order, fill and cut requests</span></label>
+        <label class="check"><input type="checkbox" value="recv"><span>Receive deliveries</span></label>
+        <label class="check"><input type="checkbox" value="plan"><span>See the look-ahead</span></label>
+        <label class="check"><input type="checkbox" value="plan_edit"><span>Change the look-ahead</span></label>
       </div>
       <label class="check wide" id="us-active-wrap"><input id="us-active" type="checkbox"><span>Can sign in</span></label>
     </div>
@@ -1585,13 +1939,15 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 
 <datalist id="req-unit-list"></datalist>
 <datalist id="who-list"></datalist>
+<datalist id="vendor-list"></datalist>
 <datalist id="type-list"></datalist>
 <datalist id="unit-list"></datalist>
 <datalist id="section-list"></datalist>
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="catalog.js?v=20261211.142411"></script>
-<script defer src="app.js?v=20261211.142411"></script>
+<script defer src="outbox.js?v=20261211.151313"></script>
+<script defer src="catalog.js?v=20261211.151313"></script>
+<script defer src="app.js?v=20261211.151313"></script>
 </body>
 </html>
