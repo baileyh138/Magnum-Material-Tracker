@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.121920">
+<meta name="mm-version" content="20261211.130401">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.121920"></script>
+<script defer src="config.js?v=20261211.130401"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -602,6 +602,10 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 .u-main span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .urow[data-off] .u-main { opacity: .6; }
 .u-tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.mail-list { display: grid; }
+.mrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.mrow:first-child { border-top: 0; }
+.mrow span { font-weight: 500; overflow-wrap: anywhere; }
 .checks { display: grid; gap: 0; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 36px; font-weight: 500; }
 .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
@@ -621,7 +625,12 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   background: #1D479C;
   color: #FFFFFF;
   animation: splash-out .5s ease 4s forwards;
+  /* How far a phone's home bar and rounded corner reach in from the bottom and the right. */
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sar: env(safe-area-inset-right, 0px);
 }
+/* The part of the splash that is on screen. The script keeps it the size of what the phone is showing. */
+.splash-frame { position: absolute; z-index: 1; top: 0; left: 0; width: 100%; height: 100%; height: 100dvh; display: grid; place-items: center; }
 #splash::before {
   content: "";
   position: absolute;
@@ -637,11 +646,18 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 }
 #splash.done { animation: splash-out .45s ease forwards; }
 .splash-inner { position: relative; z-index: 1; display: grid; justify-items: center; gap: 16px; padding: 24px; text-align: center; }
-.splash-mark { display: block; width: min(48vw, 240px); height: auto; animation: splash-mark .9s cubic-bezier(.2, .8, .2, 1) both; }
+.splash-mark { display: block; width: min(48vw, 240px, 44vh); width: min(48vw, 240px, 44dvh); height: auto; animation: splash-mark .9s cubic-bezier(.2, .8, .2, 1) both; }
 .splash-title { margin: 4px 0 0; font: 600 26px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; animation: splash-rise .6s ease .35s both; }
 .splash-line { width: 132px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .25); overflow: hidden; animation: splash-rise .6s ease .5s both; }
 .splash-line i { display: block; width: 40%; height: 100%; border-radius: 2px; background: #FFFFFF; animation: splash-load 1.1s ease-in-out infinite; }
-.splash-corner { position: absolute; right: 0; bottom: 0; z-index: 1; display: block; width: min(72vw, 420px); height: auto; animation: splash-corner .7s cubic-bezier(.2, .8, .2, 1) .2s both; }
+/* The corner art sits in from the home bar and the rounded corner, so its words are never cut off. Its navy is carried
+   on to the edges of the screen below it and beside it: the curve meets the art's bottom edge 46.25% across and its
+   right edge 38.33% down, rising 2.35 for every 1 across. */
+.splash-corner { position: absolute; right: var(--sar); bottom: var(--sab); width: min(72vw, 420px, 78vh); width: min(72vw, 420px, 78dvh); animation: splash-corner .7s cubic-bezier(.2, .8, .2, 1) .2s both; }
+.splash-corner img { display: block; width: 100%; height: auto; }
+.splash-corner::before, .splash-corner::after { content: ""; position: absolute; background: #0F1B42; }
+.splash-corner::after { top: calc(100% - 1px); left: calc(46.25% - var(--sab)); right: calc(0px - var(--sar)); height: calc(var(--sab) + 1px); border-top-left-radius: var(--sab) calc(var(--sab) + 1px); }
+.splash-corner::before { left: calc(100% - 1px); width: calc(var(--sar) + 1px); top: calc(38.33% - var(--sar) * 2.35); bottom: 0; clip-path: polygon(0 calc(var(--sar) * 2.35), 100% 0, 100% 100%, 0 100%); }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 @keyframes splash-mark { from { opacity: 0; transform: scale(.84); clip-path: inset(0 100% 0 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
 @keyframes splash-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -863,12 +879,14 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 <body>
 
 <div id="splash" aria-hidden="true">
+  <div class="splash-frame">
   <div class="splash-inner">
     <img class="splash-mark" src="assets/magnum-mark-white.png" alt="" width="401" height="270">
     <p class="splash-title">Material inventory</p>
     <div class="splash-line"><i></i></div>
   </div>
-  <img class="splash-corner" src="assets/magnum-corner-power-ahead.png" alt="" width="720" height="514">
+  <div class="splash-corner"><img src="assets/magnum-corner-power-ahead.png" alt="" width="720" height="514"></div>
+  </div>
 </div>
 
 <div id="gate" hidden>
@@ -1071,6 +1089,39 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
             </div>
           </div>
         </form>
+      </div>
+      <div class="card" id="card-mail" hidden>
+        <div class="card-row">
+          <h2>Request emails</h2>
+          <span class="pill" id="mail-state" hidden></span>
+        </div>
+        <div class="mail-list" id="mail-list" role="list"></div>
+        <form id="mail-form" novalidate>
+          <div class="fields">
+            <div class="f wide">
+              <label for="mail-add">Email address</label>
+              <input id="mail-add" type="email" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="f end">
+              <button type="submit" class="btn">Add</button>
+            </div>
+          </div>
+        </form>
+        <form id="mail-from-form" novalidate>
+          <div class="fields">
+            <div class="f wide">
+              <label for="mail-from">Send from</label>
+              <input id="mail-from" type="text" maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="f end">
+              <button type="submit" class="btn">Save</button>
+            </div>
+          </div>
+        </form>
+        <p class="err" id="mail-err" role="alert" hidden></p>
+        <div class="card-row">
+          <button type="button" class="btn" id="mail-test">Send test email</button>
+        </div>
       </div>
       <div class="card span" id="card-users" hidden>
         <div class="card-row">
@@ -1502,6 +1553,6 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="app.js?v=20261211.121920"></script>
+<script defer src="app.js?v=20261211.130401"></script>
 </body>
 </html>

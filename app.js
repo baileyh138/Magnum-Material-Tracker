@@ -297,7 +297,16 @@
     'Yard material': 'Material del patio', 'Pick a yard material from the list.': 'Elige un material del patio de la lista.',
     'New line': 'Línea nueva', 'Edit line': 'Editar línea', 'Save and add another': 'Guardar y agregar otra',
     'Line added.': 'Línea agregada.', 'Line saved.': 'Línea guardada.', 'Line deleted.': 'Línea eliminada.',
-    'Add': 'Agregar', 'Delete': 'Eliminar', 'Quantity': 'Cantidad', 'Unit or packaging': 'Unidad o empaque'
+    'Add': 'Agregar', 'Delete': 'Eliminar', 'Quantity': 'Cantidad', 'Unit or packaging': 'Unidad o empaque',
+    'Request emails': 'Correos de solicitudes', 'Email address': 'Correo electrónico', 'Send from': 'Enviar desde',
+    'Send test email': 'Enviar correo de prueba', 'Remove': 'Quitar', 'On': 'Activado', 'Not set up': 'Sin configurar',
+    'Last email failed': 'Falló el último correo', 'That is not an email address.': 'Eso no es un correo electrónico.',
+    'Email is not set up yet.': 'El correo aún no está configurado.',
+    'Too many test emails. Try again in a few minutes.': 'Demasiados correos de prueba. Inténtalo de nuevo en unos minutos.',
+    'Test email sent.': 'Correo de prueba enviado.', 'The mail service did not accept it: {0}': 'El servicio de correo no lo aceptó: {0}',
+    'No answer from the mail service yet.': 'El servicio de correo aún no responde.',
+    'Add an email address first.': 'Primero agrega un correo electrónico.',
+    'Enter the address to send from.': 'Escribe la dirección desde la que se envía.'
   };
   for (const k of Object.keys(ES_MORE)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_MORE[k];
 
@@ -375,9 +384,26 @@
     openScan('lookup', true);
     gotCode(code);
   }
+  // Keeps the splash the size of what the phone is showing, so the corner art is never below the edge of the screen.
+  // A page saved to an iPhone home screen can be told it is taller than the screen, and a keyboard or a browser bar
+  // can cover the bottom of it, so the smallest of the heights the phone reports is the one to trust.
+  function fitSplash() {
+    const f = splash && splash.querySelector('.splash-frame'), vv = window.visualViewport;
+    if (!f || (vv && Math.abs(vv.scale - 1) > 0.01)) return;
+    const hs = [vv ? vv.height : 0, window.innerHeight, document.documentElement.clientHeight].filter(h => h > 0);
+    if (!hs.length) return;
+    f.style.top = (vv ? vv.offsetTop : 0) + 'px';
+    f.style.height = Math.min.apply(null, hs) + 'px';
+  }
   if (splash) {
+    fitSplash();
+    window.addEventListener('resize', fitSplash);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', fitSplash);
     splash.addEventListener('animationend', ev => {
-      if (ev.target === splash && ev.animationName === 'splash-out') splash.remove();
+      if (ev.target !== splash || ev.animationName !== 'splash-out') return;
+      splash.remove();
+      window.removeEventListener('resize', fitSplash);
+      if (window.visualViewport) window.visualViewport.removeEventListener('resize', fitSplash);
     });
   }
 
@@ -458,6 +484,9 @@
     if (code === 'last_admin') return 'There has to be at least one admin who can sign in.';
     if (code === 'setup_done') return 'An admin account already exists. Sign in.';
     if (code === 'no_setup') return 'The database is not set up yet. Run database-setup.sql in Supabase.';
+    if (code === 'bad_email') return 'That is not an email address.';
+    if (code === 'mail_off') return 'Email is not set up yet.';
+    if (code === 'slow_down') return 'Too many test emails. Try again in a few minutes.';
     if (code === 'bad_key') return 'The database key in config.js was not accepted.';
     if (code === 'server') return 'The database turned this down. Try again, and tell the admin if it keeps happening.';
     return 'Could not reach the inventory. Check the connection and try again.';
@@ -555,6 +584,7 @@
   function resetData() {
     S.rev = 0;
     S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.lines = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
+    S.mail = null;
     S.itemsSeen = false; S.itemsLoaded = false; S.itemsFresh = false; S.logSeen = false;
   }
 
@@ -585,6 +615,7 @@
       if (l.deleted || !/^\d{4}-\d{2}-\d{2}$/.test(l.week || '')) S.lines.delete(l.id); else S.lines.set(l.id, l);
     }
     S.site = d.site || null;
+    if (d.full) S.mail = d.mail && typeof d.mail === 'object' ? d.mail : null;     // the request-email settings: admins only
     S.rev = num(d.rev);
     S.canWrite = can('inv_edit');
     S.itemsSeen = true; S.itemsLoaded = true; S.itemsFresh = true; S.logSeen = true;
@@ -2940,9 +2971,15 @@
     const admin = isAdmin();
     $('#card-site').hidden = !admin;
     $('#card-users').hidden = !admin;
+    $('#card-mail').hidden = !admin || !S.mail;
+    if (admin && S.mail) renderMail();
     if (!admin) {
       S.users = []; S.usersSeen = false;
       if ($('#users').firstChild) $('#users').replaceChildren();
+      // nothing of the email settings stays on the page for someone who is not an admin
+      $('#mail-list').replaceChildren(); delete $('#mail-list').dataset.sig;
+      for (const id of ['#mail-from', '#mail-add']) { $(id).value = ''; delete $(id).dataset.sig; }
+      showErr($('#mail-err'), '');
       return;
     }
     const label = S.site && typeof S.site.label === 'string' ? S.site.label : '';
@@ -2953,6 +2990,120 @@
     if (!S.usersSeen && !S.usersLoading) loadUsers();
     renderUsers();
   }
+  /* Request emails (admins): who gets them, the address they come from, and a test. */
+  function mailTo() { return S.mail && Array.isArray(S.mail.to) ? S.mail.to.filter(a => typeof a === 'string' && a) : []; }
+  function renderMail() {
+    const to = mailTo(), why = S.mail.why || '', last = S.mail.last || null, pill = $('#mail-state');
+    const st = !to.length ? { cls: 's-off', label: 'Off' }
+      : why ? { cls: 'low', label: 'Not set up' }
+      : last && last.state === 'failed' ? { cls: 'out', label: 'Last email failed' }
+      : { cls: 's-received', label: 'On' };
+    pill.className = 'pill ' + st.cls;
+    pill.textContent = tr(st.label);
+    pill.hidden = false;
+    const box = $('#mail-list'), sig = LANG + '\n' + to.join('\n');
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.replaceChildren(...to.map(a => el('div', { class: 'mrow', role: 'listitem' }, [
+        el('span', null, a),
+        el('button', { type: 'button', class: 'btn small quiet', 'data-mail-del': a, text: 'Remove' })
+      ])));
+    }
+    const from = typeof S.mail.from === 'string' ? S.mail.from : '', fbox = $('#mail-from');
+    if (fbox.dataset.sig !== from) { fbox.value = from; fbox.dataset.sig = from; }
+  }
+  // The app's own address, for the button in the emails. Only a real https address is worth sending.
+  function appLink() {
+    if (location.protocol !== 'https:') return '';
+    return location.origin + location.pathname.replace(/[^/]*$/, '');
+  }
+  async function saveMail(to, from) {
+    const out = await call('mm_mail_save', { p_data: { to: to, from: from, link: appLink() } });
+    if (out && out.mail) S.mail = out.mail;
+    schedule();
+  }
+  function mailFrom() { return S.mail && typeof S.mail.from === 'string' ? S.mail.from : ''; }
+  $('#mail-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#mail-err'), box = $('#mail-add');
+    const a = clean(box.value).toLowerCase();
+    showErr(err, '');
+    if (!/^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(a)) { showErr(err, 'That is not an email address.'); return; }
+    if (mailTo().indexOf(a) >= 0) { box.value = ''; return; }
+    busy(form, true);
+    try {
+      await saveMail(mailTo().concat(a), mailFrom());
+      box.value = '';
+      toast('Saved.');
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  $('#mail-list').addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-mail-del]');
+    if (!b || b.disabled) return;
+    b.disabled = true;
+    showErr($('#mail-err'), '');
+    try {
+      await saveMail(mailTo().filter(a => a !== b.dataset.mailDel), mailFrom());
+      toast('Saved.');
+    } catch (e) {
+      b.disabled = false;
+      showErr($('#mail-err'), explain(e));
+    }
+  });
+  $('#mail-from-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#mail-err');
+    showErr(err, '');
+    busy(form, true);
+    try {
+      await saveMail(mailTo(), clean($('#mail-from').value));
+      $('#mail-from').value = $('#mail-from').dataset.sig = mailFrom();
+      toast('Saved.');
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+  // What the mail service said, cut down to its own message.
+  function mailDetail(d) {
+    const s = String(d || ''), m = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(s), code = /^\d{3}/.exec(s);
+    let msg = s;
+    if (m) { try { msg = JSON.parse('"' + m[1] + '"'); } catch (e) { msg = m[1]; } }
+    return clean((m && code ? code[0] + ' ' : '') + msg).slice(0, 220);
+  }
+  $('#mail-test').addEventListener('click', async ev => {
+    const b = ev.currentTarget, err = $('#mail-err');
+    if (b.disabled) return;
+    showErr(err, '');
+    b.disabled = true;
+    const mine = S.token;
+    try {
+      const sent = await call('mm_mail_test', { p_id: null });
+      let state = 'queued', detail = '';
+      for (let i = 0; i < 8 && state === 'queued'; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        if (S.token !== mine) return;
+        const out = await call('mm_mail_test', { p_id: sent.id });
+        state = out.state; detail = out.detail || '';
+        if (out.mail) S.mail = out.mail;
+      }
+      if (state === 'ok') toast('Test email sent.');
+      else if (state === 'failed') showErr(err, trf('The mail service did not accept it: {0}', mailDetail(detail)));
+      else showErr(err, 'No answer from the mail service yet.');
+    } catch (e) {
+      const why = e && e.code === 'mail_off' && e.info ? e.info.why : '';
+      showErr(err, why === 'no_list' ? 'Add an email address first.' : why === 'no_from' ? 'Enter the address to send from.' : explain(e));
+    } finally {
+      b.disabled = false;
+      schedule();
+    }
+  });
+
   async function loadUsers() {
     if (S.usersLoading) return;
     S.usersLoading = true;
