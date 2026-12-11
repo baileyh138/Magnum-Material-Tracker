@@ -1330,6 +1330,8 @@
         el('button', { type: 'button', class: 'btn small issue', 'data-act': 'issue', 'data-id': it.id, disabled: a <= 0, text: 'Issue' }),
         el('button', { type: 'button', class: 'btn small', 'data-act': 'receive', 'data-id': it.id, text: 'Receive' })
       );
+      // Someone who keeps the stock and also orders: the material they are looking at can go straight onto a list.
+      if (can('req_make')) act.append(el('button', { type: 'button', class: 'btn small', 'data-act': 'request', 'data-id': it.id, text: 'Request' }));
     } else if (can('req_make')) {
       act.append(el('button', { type: 'button', class: 'btn small issue', 'data-act': 'request', 'data-id': it.id, text: 'Request' }));
     }
@@ -1406,6 +1408,7 @@
     for (const t of document.querySelectorAll('.tile')) t.setAttribute('aria-pressed', String(t.dataset.k === S.status));
 
     const shown = sortItems(S.status === 'all' ? base.slice() : base.filter(it => statusOf(it) === S.status));
+    $('#rows').parentNode.classList.toggle('act3', S.canWrite && can('req_make'));     // three buttons to a material
     $('#rows').replaceChildren(...shown.map(rowEl));
 
     for (const b of document.querySelectorAll('#lhead button')) {
@@ -2143,9 +2146,10 @@
     if (S.canWrite && S.db) {
       acts.append(
         el('button', { type: 'button', class: 'btn primary big', 'data-found': 'issue', 'data-id': id, disabled: a <= 0, text: 'Issue' }),
-        el('button', { type: 'button', class: 'btn big', 'data-found': 'receive', 'data-id': id, text: 'Receive' }),
-        el('button', { type: 'button', class: 'btn big', 'data-found': 'edit', 'data-id': id, text: 'Edit' })
+        el('button', { type: 'button', class: 'btn big', 'data-found': 'receive', 'data-id': id, text: 'Receive' })
       );
+      if (can('req_make')) acts.append(el('button', { type: 'button', class: 'btn big', 'data-found': 'request', 'data-id': id, text: 'Request' }));
+      acts.append(el('button', { type: 'button', class: 'btn big', 'data-found': 'edit', 'data-id': id, text: 'Edit' }));
     } else if (can('req_make')) {
       acts.append(el('button', { type: 'button', class: 'btn primary big', 'data-found': 'request', 'data-id': id, text: 'Request' }));
     }
