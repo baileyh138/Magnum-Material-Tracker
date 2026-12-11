@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.130401">
+<meta name="mm-version" content="20261211.135446">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.130401"></script>
+<script defer src="config.js?v=20261211.135446"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -417,6 +417,13 @@ dialog h2:focus { outline: none; }
 .fields label { font-size: 13px; font-weight: 600; color: var(--muted); }
 .fields input.up { text-transform: uppercase; }
 .fields input::placeholder { text-transform: none; }
+/* The names found under a material box as someone types */
+.sg { max-height: 236px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.sg-row { display: flex; align-items: baseline; gap: 10px; min-height: 42px; padding: 10px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.sg-row:last-child { border-bottom: 0; }
+.sg-row:hover, .sg-row[aria-selected="true"] { background: var(--accent-soft); }
+.sg-n { flex: 1 1 auto; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.sg-q { flex: none; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .hint { margin: 0; font-size: 13px; color: var(--muted); }
 .after { margin: 0; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2); font-size: 14px; }
 .after strong { font-variant-numeric: tabular-nums; }
@@ -1107,7 +1114,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
             </div>
           </div>
         </form>
-        <form id="mail-from-form" novalidate>
+        <form id="mail-from-form" novalidate hidden>
           <div class="fields">
             <div class="f wide">
               <label for="mail-from">Send from</label>
@@ -1119,7 +1126,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
           </div>
         </form>
         <p class="err" id="mail-err" role="alert" hidden></p>
-        <div class="card-row">
+        <div class="card-row" id="mail-test-row" hidden>
           <button type="button" class="btn" id="mail-test">Send test email</button>
         </div>
       </div>
@@ -1186,7 +1193,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
     <div class="fields">
       <div class="f wide">
         <label for="it-name">Material</label>
-        <input id="it-name" class="up" type="text" list="cat-list" maxlength="140" autocomplete="off" required>
+        <input id="it-name" class="up" type="text" maxlength="140" autocomplete="off" required>
       </div>
       <div class="f">
         <label for="it-type">Type</label>
@@ -1264,7 +1271,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
       </div>
       <div class="f wide">
         <label for="rq-name" id="rq-name-label">Material</label>
-        <input id="rq-name" class="up" type="text" list="mat-list" maxlength="140" autocomplete="off" required>
+        <input id="rq-name" class="up" type="text" maxlength="140" autocomplete="off" required>
       </div>
       <div class="f">
         <label for="rq-qty">Quantity</label>
@@ -1340,7 +1347,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
       </div>
       <div class="f wide">
         <label for="ln-name" id="ln-name-label">Material</label>
-        <input id="ln-name" class="up" type="text" list="mat-list" maxlength="140" autocomplete="off" required>
+        <input id="ln-name" class="up" type="text" maxlength="140" autocomplete="off" required>
       </div>
       <div class="f">
         <label for="ln-qty">Quantity</label>
@@ -1352,7 +1359,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
       </div>
       <div class="f wide" id="ln-item-f">
         <label for="ln-item">Yard material</label>
-        <input id="ln-item" class="up" type="text" list="yard-list" maxlength="140" autocomplete="off">
+        <input id="ln-item" class="up" type="text" maxlength="140" autocomplete="off">
       </div>
     </div>
     <p class="err" id="line-err" role="alert" hidden></p>
@@ -1542,9 +1549,6 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
   </a>
 </nav>
 
-<datalist id="mat-list"></datalist>
-<datalist id="yard-list"></datalist>
-<datalist id="cat-list"></datalist>
 <datalist id="req-unit-list"></datalist>
 <datalist id="who-list"></datalist>
 <datalist id="type-list"></datalist>
@@ -1553,6 +1557,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="app.js?v=20261211.130401"></script>
+<script defer src="catalog.js?v=20261211.135446"></script>
+<script defer src="app.js?v=20261211.135446"></script>
 </body>
 </html>

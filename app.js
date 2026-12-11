@@ -299,7 +299,7 @@
     'Line added.': 'Línea agregada.', 'Line saved.': 'Línea guardada.', 'Line deleted.': 'Línea eliminada.',
     'Add': 'Agregar', 'Delete': 'Eliminar', 'Quantity': 'Cantidad', 'Unit or packaging': 'Unidad o empaque',
     'Request emails': 'Correos de solicitudes', 'Email address': 'Correo electrónico', 'Send from': 'Enviar desde',
-    'Send test email': 'Enviar correo de prueba', 'Remove': 'Quitar', 'On': 'Activado', 'Not set up': 'Sin configurar',
+    'Send test email': 'Enviar correo de prueba', 'Remove': 'Quitar', 'Drafts': 'Borradores', 'Automatic': 'Automático', 'Email': 'Correo',
     'Last email failed': 'Falló el último correo', 'That is not an email address.': 'Eso no es un correo electrónico.',
     'Email is not set up yet.': 'El correo aún no está configurado.',
     'Too many test emails. Try again in a few minutes.': 'Demasiados correos de prueba. Inténtalo de nuevo en unos minutos.',
@@ -584,7 +584,7 @@
   function resetData() {
     S.rev = 0;
     S.items = new Map(); S.log = []; S.requests = new Map(); S.plan = new Map(); S.lines = new Map(); S.people = []; S.catalog = []; S.users = []; S.usersSeen = false;
-    S.mail = null;
+    S.mail = null; S.mailTo = [];
     S.itemsSeen = false; S.itemsLoaded = false; S.itemsFresh = false; S.logSeen = false;
   }
 
@@ -616,6 +616,9 @@
     }
     S.site = d.site || null;
     if (d.full) S.mail = d.mail && typeof d.mail === 'object' ? d.mail : null;     // the request-email settings: admins only
+    // Who a request is emailed to, when the email is a draft the person sends. It comes on a full load and when it changes.
+    if (Array.isArray(d.mailTo)) S.mailTo = d.mailTo.filter(a => typeof a === 'string' && a);
+    else if (d.full) S.mailTo = [];
     S.rev = num(d.rev);
     S.canWrite = can('inv_edit');
     S.itemsSeen = true; S.itemsLoaded = true; S.itemsFresh = true; S.logSeen = true;
@@ -1037,9 +1040,9 @@
   function firstView() { return VIEWS.find(canView) || 'settings'; }
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
-    inventory: '#rows, #type-chips, #found-card, #found-actions, #cat-list, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
-    requests: '#reqs, #req-count, #req-tiles .n, #mat-list, #req-unit-list',
-    plan: '#plan-weeks, #week-range, #yard-list',
+    inventory: '#rows, #type-chips, #found-card, #found-actions, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
+    requests: '#reqs, #req-count, #req-tiles .n, #req-unit-list',
+    plan: '#plan-weeks, #week-range',
     activity: '#log, #log-count'
   };
   function wipeView(v) {
@@ -1145,9 +1148,7 @@
     $('#item-history').hidden = adding;
     $('#item-delete').hidden = adding;
     $('#item-confirm').hidden = true;
-    // Adding: the takeoff names the yard list does not have yet.
-    const have = new Set(Array.from(S.items.values()).map(x => up(x.name)));
-    fillDatalist($('#cat-list'), adding ? S.catalog.map(c => c.name).filter(n => !have.has(up(n))) : []);
+    closePickers();
     showErr($('#item-err'), '');
     busy($('#item-form'), false);
     renderLabel();
@@ -2379,7 +2380,7 @@
   };
   // The open request dialog (null id = new). "again" is set once the person has been told the same thing is already
   // asked for or on order, so the next press of Send goes ahead.
-  const R = { id: null, kind: 'material', again: false };
+  const R = { id: null, kind: 'material', again: false, dup: null };
   // Two requests are for the same thing when they are tied to the same yard material or carry the same name.
   function sameThing(a, b) {
     if ((a.kind === 'equipment') !== (b.kind === 'equipment')) return false;
@@ -2397,7 +2398,64 @@
   }
   function reqAgain(on) {
     R.again = !!on;
+    if (!on) R.dup = null;
     $('#req-save').textContent = tr(R.id != null ? 'Save' : R.again ? 'Send anyway' : 'Send request');
+  }
+
+  /* The draft email. With no mail service set up, the page writes the email about a request and the person's own
+     mail app sends it: a mailto link addressed to the list. Written in English, like the exports. */
+  function draftTo() { return Array.isArray(S.mailTo) ? S.mailTo.filter(a => typeof a === 'string' && a) : []; }
+  function plainDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return '';
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + m[2] + '/' + m[3] + '/' + m[1];
+  }
+  // The same thing already on order, or asked for earlier and still waiting, as far as this person can see.
+  function earlierSame(r) {
+    let hit = null;
+    for (const x of S.requests.values()) {
+      if (x.id === r.id || !sameThing(x, r)) continue;
+      if (x.status === 'ordered') return x;
+      if (x.status === 'open' && !hit && (r.id == null || num(x.id) < num(r.id))) hit = x;
+    }
+    return hit;
+  }
+  function draftLink(r, known) {
+    const to = draftTo();
+    if (!to.length || !r) return '';
+    const amount = q => fmt(q.qty) + (q.unit ? ' ' + q.unit : '');
+    const it = r.kind === 'equipment' || !can('inv') ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
+    const d = known || earlierSame(r);
+    const job = S.site && typeof S.site.job === 'string' ? S.site.job : '';
+    const lines = [
+      (r.name || '') + (r.kind === 'equipment' ? ' (equipment)' : ''),
+      'Quantity: ' + amount(r),
+      'Needed by: ' + plainDay(r.needed),
+      'Requested by: ' + (r.byName || '')
+    ];
+    if (r.note) lines.push('Notes: ' + r.note);
+    if (it) lines.push('In the yard: ' + fmt(avail(it)) + (it.unit ? ' ' + it.unit : ''));
+    if (d) {
+      lines.push(d.status === 'ordered'
+        ? 'Already ordered: ' + amount(d) + (d.po ? ', PO ' + d.po : '')
+        : 'Already requested: ' + amount(d) + (d.byName ? ' by ' + d.byName : '') + ', not ordered yet');
+    }
+    const link = appLink();
+    if (link) lines.push('', 'Open requests: ' + link + '#requests');
+    const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(r.needed || '');
+    const subject = (job ? job + ' ' : '') + 'request: ' + amount(r) + ' ' + (r.name || '') + (m ? ', needed ' + m[1] + '/' + m[2] : '');
+    return 'mailto:' + to.map(a => encodeURIComponent(a).replace(/%40/g, '@')).join(',')
+      + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(lines.join('\r\n'));
+  }
+  // Hands the link to the phone or computer, which opens its mail app on a new message.
+  function openDraft(href) {
+    if (!href) return;
+    const a = document.createElement('a');
+    a.href = href;
+    a.hidden = true;
+    document.body.append(a);
+    a.click();
+    a.remove();
   }
   const O = { id: null };     // open "mark ordered" dialog
   function addDays(iso, n) {
@@ -2424,29 +2482,342 @@
     for (const x of S.items.values()) if (up(x.name) === n) return x;   // renamed since the index was built
     return null;
   }
-  // The takeoff names: materials the job calls for, whether or not the yard has them yet.
+  /* ---------- finding a material by name ----------
+     A material box finds names as someone types: the yard's own materials, the takeoff names and the common list
+     (catalog.js), best match first. The words can come in any order, and the different words crews use for the
+     same thing find the same names. */
+
+  // One spelling for words that mean the same thing.
+  const SAME = {
+    PIPE: 'CONDUIT', STICK: 'CONDUIT', COND: 'CONDUIT', SCHEDULE: 'SCH', SCHED: 'SCH',
+    ELL: 'ELBOW', ELB: 'ELBOW', BEND: 'ELBOW', BND: 'ELBOW', SWEEP: 'ELBOW',
+    COUPLER: 'COUPLING', CPLG: 'COUPLING', COUP: 'COUPLING', CONN: 'CONNECTOR', ADAPTOR: 'ADAPTER',
+    RIDGID: 'RIGID', RGS: 'RIGID', GRC: 'RIGID', RMC: 'RIGID',
+    UNISTRUT: 'STRUT', KINDORF: 'STRUT', CHANNEL: 'STRUT', CHNL: 'STRUT', SLT: 'SLOTTED',
+    SEALTITE: 'LIQUIDTIGHT', LFMC: 'LIQUIDTIGHT', GREENFIELD: 'FLEX', FMC: 'FLEX', FLEXIBLE: 'FLEX',
+    ROMEX: 'NM', MCM: 'KCMIL', KCM: 'KCMIL', GLUE: 'CEMENT',
+    GROUNDING: 'GROUND', GND: 'GROUND', GRD: 'GROUND', GRND: 'GROUND', KO: 'KNOCKOUT', WP: 'WEATHERPROOF',
+    ALUM: 'ALUMINUM', AL: 'ALUMINUM', CU: 'COPPER', GALV: 'GALVANIZED', SS: 'STAINLESS',
+    RECEPT: 'RECEPTACLE', RECEP: 'RECEPTACLE', OUTLET: 'RECEPTACLE', BRKR: 'BREAKER', DISCO: 'DISCONNECT', XFMR: 'TRANSFORMER',
+    SAWZALL: 'RECIPROCATING SAW', TAPCON: 'CONCRETE SCREW', TEK: 'SELF DRILLING', MYERS: 'WATERTIGHT HUB', ERICKSON: '3 PIECE COUPLING',
+    POLARIS: 'MULTI TAP', WAGO: 'LEVER WIRE CONNECTOR', QUAZITE: 'HANDHOLE', CADWELD: 'EXOTHERMIC WELD', KEARNEY: 'SPLIT BOLT'
+  };
+  const SKIP_WORDS = new Set(['X', 'IN', 'W', 'WITH', 'AND', 'OF', 'FOR', 'TO', 'THE', 'A', 'AN', 'TYPE']);
+  // Words that say how much, not what: never the word that says what a thing is.
+  const MEASURES = new Set(['KCMIL', 'AWG', 'LB', 'TPI', 'GRIT', 'KVA', 'OZ', 'GALLON', 'QUART', 'PINT', 'MIL', 'CAL', 'G']);
+  const DECIMALS = { '5': '1/2', '50': '1/2', '25': '1/4', '75': '3/4', '125': '1/8', '375': '3/8', '625': '5/8', '875': '7/8' };
+  const COUNT_WORDS = { ONE: '1', TWO: '2', THREE: '3', FOUR: '4' };
+  function singular(w) {
+    if (w.length < 4 || !/[A-Z]S$/.test(w) || /SS$/.test(w)) return w;
+    return /(?:CH|SH|X|SS)ES$/.test(w) ? w.slice(0, -2) : w.slice(0, -1);
+  }
+  // A name or a search, as the words and sizes it is compared by: 4" SCH 40 PVC PIPE gives 4, SCH, 40, PVC, CONDUIT.
+  function nameTokens(text) {
+    let s = String(text == null ? '' : text).toUpperCase();
+    s = s.replace(/[‘’′]/g, "'").replace(/[“”″]|''/g, '"').replace(/[°º]/g, ' ');
+    s = s.replace(/(^|[^\d.\/-])(\d*)\.(\d+)(?![\d\/])/g, (m, pre, a, b) => {      // 1.5 is 1-1/2
+      const f = DECIMALS[b];
+      return f ? pre + (Number(a) > 0 ? a + '-' + f : f) : m;
+    });
+    s = s.replace(/(^|[^\d\/.-])(\d+) (\d+\/(?:2|4|8|16))(?![\d\/])/g, '$1$2-$3');     // 1 1/4 is 1-1/4
+    s = s.replace(/(\d)\s*[X*]\s*(?=\d)/g, '$1 X ');                                   // 12X12X6
+    s = s.replace(/(\d)\s*(?:INCH(?:ES)?|IN)(?![A-Z])/g, '$1 ').replace(/(\d)\s*(?:FEET|FOOT|FT)(?![A-Z])/g, '$1 ')
+      .replace(/(\d)\s*(?:OUGHT|AUGHT)(?![A-Z])/g, '$1/0')
+      .replace(/(\d)\s*DEG(?:REES?)?(?![A-Z])/g, '$1 ').replace(/(\d)D(?![A-Z\d])/g, '$1 ').replace(/(\d)'?S(?![A-Z\d])/g, '$1 ')     // 90D, 90S
+      .replace(/(\d)"?\s?R(?:AD(?:IUS)?)?(?![A-Z\d])/g, '$1R ')
+      .replace(/(\d)\s*AMPS?(?![A-Z])/g, '$1A ').replace(/(\d)\s*VOLTS?(?![A-Z])/g, '$1V ').replace(/(\d)\s*POLES?(?![A-Z])/g, '$1P ')
+      .replace(/(\d)\s*(?:GAUGE|GA)(?![A-Z])/g, '$1G ').replace(/(\d) G(?![A-Z\d])/g, '$1G ')
+      .replace(/(\d)\s*CONDUCTORS?(?![A-Z])/g, '$1/C ').replace(/(\d)C(?![A-Z\d])/g, '$1/C ');
+    s = s.replace(/\bALL[- ]?THREAD\b/g, 'THREADED ROD')
+      .replace(/\b(?:SEAL|LIQUID)[- ]?TI(?:GH)?TE?\b/g, 'LIQUIDTIGHT')
+      .replace(/\bLONG[- ]LINE\b|\bL\/LINE\b/g, 'LONGLINE')
+      .replace(/\bLOCK[- ]NUT/g, 'LOCKNUT')
+      .replace(/\bWIRENUT/g, 'WIRE NUT')
+      .replace(/\b(?:ZIP|TIE)[- ]?(?:TIES?|WRAPS?)\b|\bTY[- ]?RAPS?\b/g, 'CABLE TIE')
+      .replace(/\bJET ?LINE\b/g, 'PULL STRING')
+      .replace(/\b(?:J|PULL)[- ]?BOX(?:ES)?\b/g, 'JUNCTION BOX')
+      .replace(/\bTERMINAL ADAPT[EO]RS?\b|\bTA'?S?\b/g, 'MALE ADAPTER')
+      .replace(/\bN(?:EMA)? ?(1|3R|4X|4|12)\b/g, 'NEMA $1')
+      .replace(/\bSCH(?:EDULE|ED)?\.? ?(40|80)\b/g, 'SCH $1')
+      .replace(/\b(ONE|TWO|THREE|FOUR)[- ](HOLE|GANG|PIECE|PORT|WAY|POLE)/g, (m, n, w) => COUNT_WORDS[n] + ' ' + w);
+    const out = [];
+    for (let w of s.match(/\d+-\d+\/\d+|\d+\/C(?![A-Z])|\d+\/\d+|\d+[A-Z]*|[A-Z]+/g) || []) {
+      if (/^\d/.test(w)) { out.push(w.replace(/^0+(?=\d)/, '')); continue; }
+      if (hasOwn(SAME, w)) w = SAME[w];
+      else { const one = singular(w); w = hasOwn(SAME, one) ? SAME[one] : one; }
+      for (const part of w.split(' ')) if (part && !SKIP_WORDS.has(part)) out.push(part);
+    }
+    return out;
+  }
+  // A name as a row to search: its words, which of them says what the thing is (the last word before any comma,
+  // sizes and measures aside), and the words it also answers to.
+  function findRow(name, item, from) {
+    const tokens = nameTokens(name);
+    let head = -1;
+    const cut = name.indexOf(',');
+    for (let i = (cut < 0 ? tokens.length : Math.min(nameTokens(name.slice(0, cut)).length, tokens.length)) - 1; i >= 0; i--) {
+      if (!/^\d/.test(tokens[i]) && !MEASURES.has(tokens[i])) { head = i; break; }
+    }
+    const row = { name: name, tokens: tokens, head: head < 0 ? '' : tokens[head], item: item || '', from: from };
+    if (tokens.indexOf('BARE') >= 0 && tokens.indexOf('COPPER') >= 0) tokens.push('GROUND', 'WIRE');     // bare copper is asked for as ground wire
+    if (tokens.indexOf('VINYL') >= 0 && tokens.indexOf('TAPE') >= 0) tokens.push('PHASE');               // and colored vinyl tape as phase tape
+    return row;
+  }
+  function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  // How many letters apart two words are, counting a swapped pair as one. Stops counting past max.
+  function lettersApart(a, b, max) {
+    const n = a.length, m = b.length;
+    if (Math.abs(n - m) > max) return max + 1;
+    let before = null, prev = [], cur;
+    for (let j = 0; j <= m; j++) prev[j] = j;
+    for (let i = 1; i <= n; i++) {
+      cur = [i];
+      let low = i;
+      for (let j = 1; j <= m; j++) {
+        let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1));
+        if (before && j > 1 && a.charCodeAt(i - 1) === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === b.charCodeAt(j - 1)) v = Math.min(v, before[j - 2] + 1);
+        cur[j] = v;
+        if (v < low) low = v;
+      }
+      if (low > max) return max + 1;
+      before = prev;
+      prev = cur;
+    }
+    return prev[m];
+  }
+
+  // The common list, read once. byName finds an entry by its exact name.
+  const FIND = { key: '', rows: [], words: null, near: new Map(), common: null, byName: new Map() };
+  function commonNames() {
+    if (!FIND.common) {
+      const src = Array.isArray(window.MM_COMMON) ? window.MM_COMMON : [];
+      FIND.common = [];
+      for (const c of src) {
+        if (!Array.isArray(c) || typeof c[0] !== 'string' || !c[0]) continue;
+        const row = findRow(c[0], '', 2);
+        row.type = typeof c[1] === 'string' ? c[1] : '';
+        row.unit = typeof c[2] === 'string' ? c[2] : '';
+        FIND.common.push(row);
+        FIND.byName.set(up(row.name), row);
+      }
+    }
+    return FIND.common;
+  }
+  // A material name that is not in the yard: from the takeoff names, then from the common list. It carries a type and a unit.
   function catalogByName(name) {
     const n = up(name);
     if (!n) return null;
     for (const c of S.catalog) if (up(c.name) === n) return c;
-    return null;
+    commonNames();
+    return FIND.byName.get(n) || null;
   }
-  // What a request can name: what is in the yard, for those who may see it, and the takeoff names.
+  // Every name a material box can offer: from 0 is the yard, 1 the takeoff, 2 the common list. A name is listed once.
+  function findRows() {
+    const key = S.rev + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
+    if (FIND.key === key) return FIND.rows;
+    const seen = new Set(), rows = [];
+    if (can('inv')) {
+      for (const it of S.items.values()) {
+        const n = up(it.name);
+        if (n && !seen.has(n)) { seen.add(n); rows.push(findRow(it.name, it.id, 0)); }
+      }
+    }
+    for (const c of S.catalog) {
+      const n = up(c.name);
+      if (n && !seen.has(n)) { seen.add(n); rows.push(findRow(c.name, '', 1)); }
+    }
+    for (const c of commonNames()) {
+      const n = up(c.name);
+      if (!seen.has(n)) { seen.add(n); rows.push(c); }
+    }
+    FIND.rows = rows;
+    FIND.key = key;
+    FIND.words = null;
+    FIND.near = new Map();
+    return rows;
+  }
+  // The words a typed word can stand for: itself when the names know it, else the known words it is a slip of the finger from.
+  function nearWords(w) {
+    if (FIND.near.has(w)) return FIND.near.get(w);
+    if (!FIND.words) {
+      FIND.words = new Set();
+      for (const r of FIND.rows) for (const t of r.tokens) if (!/^\d/.test(t)) FIND.words.add(t);
+    }
+    let out = [w];
+    if (w.length >= 4 && !FIND.words.has(w)) {
+      let known = false;
+      for (const v of FIND.words) if (v.startsWith(w)) { known = true; break; }
+      if (!known) {
+        const max = w.length >= 8 ? 2 : 1;
+        out = [];
+        for (const v of FIND.words) if (lettersApart(w, v, max) <= max) out.push(v);
+      }
+    }
+    FIND.near.set(w, out);
+    return out;
+  }
+  // The names that fit what was typed, best first. which: 'yard' for yard materials only, 'new' for names the yard does not have.
+  function findNames(text, which) {
+    const typed = nameTokens(text);
+    if (!typed.length) return [];
+    const rows = findRows();
+    const open = /\s$/.test(String(text)) ? '' : typed[typed.length - 1];     // the word still being typed
+    // A size counts double: a name of another size is further off than a name that lacks one of the words.
+    const terms = [];
+    let all = 0;
+    for (const t of new Set(typed)) {
+      const isNum = /^\d/.test(t);
+      const alts = isNum ? [t] : nearWords(t);
+      if (!alts.length) continue;
+      terms.push({ alts: alts, part: t === open || (!isNum && t.length >= 3), w: isNum ? 2 : 1 });
+      all += isNum ? 2 : 1;
+    }
+    if (!terms.length) return [];
+    const hits = [];
+    let top = 0;
+    for (const r of rows) {
+      if (which === 'yard' ? r.from !== 0 : which === 'new' ? r.from === 0 : false) continue;
+      // A typed word that says what the thing is puts that thing first: CONDUIT finds 4" PVC CONDUIT ahead of 4" PVC LB CONDUIT BODY.
+      // So does the size a name opens with: 1 finds 1" EMT ONE HOLE STRAPS ahead of 1-1/2" EMT ONE HOLE STRAPS.
+      let m = 0, q = 0, head = 0;
+      for (const term of terms) {
+        let best = 0;
+        for (const a of term.alts) {
+          if (r.head && (r.head === a || (term.part && r.head.startsWith(a)))) head += 2;
+          else if (term.w === 2 && r.tokens[0] === a) head += 1;
+          for (const t of r.tokens) {
+            if (t === a) { best = 2; break; }
+            if (!best && term.part && t.length > a.length && t.startsWith(a)) best = 1;
+          }
+          if (best === 2) break;
+        }
+        if (best) { m += term.w; q += best; }
+      }
+      if (m) { hits.push({ r: r, m: m, q: q, head: head }); if (m > top) top = m; }
+    }
+    // Names with every word come alone. When no name has every word, the closest ones are shown.
+    const floor = top === all ? top : Math.max(top - 1, Math.ceil(all / 2), 1);
+    return hits.filter(h => h.m >= floor)
+      .sort((a, b) => b.m - a.m || b.q - a.q || b.head - a.head || a.r.from - b.r.from || a.r.tokens.length - b.r.tokens.length || collator.compare(a.r.name, b.r.name))
+      .slice(0, 40).map(h => h.r);
+  }
+
+  /* The list under a material box. opts.which is passed to findNames, opts.on says whether the box offers names
+     right now, opts.next is the box to go to once a name is picked. */
+  function attachPicker(input, opts) {
+    const list = el('div', { class: 'sg', role: 'listbox', id: input.id + '-found', hidden: true });
+    input.after(list);
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', list.id);
+    input.setAttribute('aria-expanded', 'false');
+    let rows = [], at = -1, quiet = false;
+    function close() {
+      if (list.hidden) return;
+      list.hidden = true;
+      list.replaceChildren();
+      rows = [];
+      at = -1;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    }
+    function mark(i) {
+      at = i;
+      const kids = list.children;
+      for (let k = 0; k < kids.length; k++) kids[k].setAttribute('aria-selected', String(k === at));
+      if (at >= 0 && kids[at]) {
+        input.setAttribute('aria-activedescendant', kids[at].id);
+        const top = kids[at].offsetTop, bottom = top + kids[at].offsetHeight;
+        if (top < list.scrollTop) list.scrollTop = top;
+        else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+      } else {
+        input.removeAttribute('aria-activedescendant');
+      }
+    }
+    function show() {
+      rows = !opts.on || opts.on() ? findNames(input.value, opts.which) : [];
+      // Nothing to offer, or only the very name that is already in the box.
+      if (!rows.length || (rows.length === 1 && up(rows[0].name) === up(input.value))) { close(); return; }
+      const label = input.labels && input.labels[0] ? input.labels[0].textContent : '';
+      if (label) list.setAttribute('aria-label', label);
+      list.replaceChildren(...rows.map((r, i) => {
+        const it = r.item ? S.items.get(r.item) : null;
+        const row = document.createElement('div');
+        row.className = 'sg-row';
+        row.id = list.id + '-' + i;
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', 'false');
+        row.dataset.i = String(i);
+        const name = document.createElement('span');
+        name.className = 'sg-n';
+        name.textContent = r.name;
+        row.append(name);
+        if (it) {
+          const have = document.createElement('span');
+          have.className = 'sg-q num';
+          have.textContent = (fmt(avail(it)) + ' ' + tr(it.unit || '')).trim();
+          row.append(have);
+        }
+        return row;
+      }));
+      list.hidden = false;
+      list.scrollTop = 0;
+      at = -1;
+      input.setAttribute('aria-expanded', 'true');
+      input.removeAttribute('aria-activedescendant');
+    }
+    function choose(i) {
+      const r = rows[i];
+      if (!r) return;
+      quiet = true;
+      input.value = r.name;
+      input.dispatchEvent(new Event('input', { bubbles: true }));     // the dialog fills in the unit and the rest from the name
+      quiet = false;
+      close();
+      const next = opts.next ? $(opts.next) : null;
+      if (next && !next.closest('[hidden]')) next.focus(); else input.focus();
+    }
+    input.addEventListener('input', () => { if (!quiet) show(); });
+    input.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        if (list.hidden) { if (ev.key === 'ArrowDown') show(); if (list.hidden) return; }
+        ev.preventDefault();
+        const n = rows.length;
+        mark(ev.key === 'ArrowDown' ? (at + 1) % n : (at <= 0 ? n : at) - 1);
+      } else if (ev.key === 'Enter') {
+        if (!list.hidden && at >= 0) { ev.preventDefault(); choose(at); }
+        else close();
+      } else if (ev.key === 'Escape') {
+        if (!list.hidden) { ev.preventDefault(); ev.stopPropagation(); close(); }
+      } else if (ev.key === 'Tab') {
+        close();
+      }
+    });
+    input.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== input) close(); }, 150); });
+    list.addEventListener('mousedown', ev => ev.preventDefault());     // picking a name keeps the keyboard up
+    list.addEventListener('click', ev => {
+      const row = ev.target.closest('.sg-row');
+      if (row) choose(Number(row.dataset.i));
+    });
+    return { close: close };
+  }
+  const PICKERS = [
+    attachPicker($('#rq-name'), { on: () => R.kind !== 'equipment', next: '#rq-qty' }),
+    attachPicker($('#ln-name'), { on: () => L.kind !== 'equipment', next: '#ln-qty' }),
+    attachPicker($('#ln-item'), { which: 'yard', on: () => can('inv') }),
+    attachPicker($('#it-name'), { which: 'new', on: () => E.id == null, next: '#it-type' })
+  ];
+  function closePickers() { for (const p of PICKERS) p.close(); }
+
+  // The units a request can be counted in: the ones the yard and the takeoff already use.
   const REQ_LISTS = { key: '' };
   function fillReqLists() {
     const key = S.rev + '|' + S.items.size + '|' + S.catalog.length + '|' + can('inv');
-    if (REQ_LISTS.key === key && $('#mat-list').firstChild) return;
+    if (REQ_LISTS.key === key && $('#req-unit-list').firstChild) return;
     REQ_LISTS.key = key;
-    const seen = new Set(), names = [], units = new Set();
-    for (const x of Array.from(S.items.values()).concat(S.catalog)) {
-      const n = up(x.name);
-      if (n && !seen.has(n)) { seen.add(n); names.push(x.name); }
-      if (x.unit) units.add(x.unit);
-    }
-    fillDatalist($('#mat-list'), names.sort(collator.compare));
+    const units = new Set();
+    for (const x of Array.from(S.items.values()).concat(S.catalog)) if (x.unit) units.add(x.unit);
     fillDatalist($('#req-unit-list'), Array.from(units).sort(collator.compare));
-    // What a look-ahead line can be tied to: the yard's own materials, for those who may see them.
-    fillDatalist($('#yard-list'), can('inv') ? Array.from(new Set(Array.from(S.items.values()).map(x => x.name).filter(Boolean))).sort(collator.compare) : []);
   }
   function reqBtn(act, id, text, cls) {
     return el('button', { type: 'button', class: 'btn small' + (cls ? ' ' + cls : ''), 'data-req': act, 'data-id': id, text: text });
@@ -2491,6 +2862,9 @@
     if (r.status === 'open' && (manage || (mine && can('req_make')))) {
       act.append(reqBtn('edit', r.id, 'Edit', 'quiet'), reqBtn('cancel', r.id, 'Cancel request', 'quiet'));
     }
+    // The person's own waiting request can be emailed to the list again, as a draft in their mail app.
+    const draft = r.status === 'open' && mine ? draftLink(r) : '';
+    if (draft) act.append(el('a', { class: 'btn small quiet', href: draft, text: 'Email' }));
     row.append(act);
     return row;
   }
@@ -2681,7 +3055,7 @@
     L.kind = kind === 'equipment' ? 'equipment' : 'material';
     for (const b of $('#ln-kind').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === L.kind));
     $('#ln-name-label').textContent = tr(L.kind === 'equipment' ? 'Equipment' : 'Material');
-    if (L.kind === 'equipment') $('#ln-name').removeAttribute('list'); else $('#ln-name').setAttribute('list', 'mat-list');
+    closePickers();
     $('#ln-item-f').hidden = L.kind === 'equipment' || !can('inv');
   }
   $('#ln-kind').addEventListener('click', ev => {
@@ -2832,7 +3206,7 @@
     R.kind = kind === 'equipment' ? 'equipment' : 'material';
     for (const b of $('#rq-kind').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.kind === R.kind));
     $('#rq-name-label').textContent = tr(R.kind === 'equipment' ? 'Equipment' : 'Material');
-    if (R.kind === 'equipment') $('#rq-name').removeAttribute('list'); else $('#rq-name').setAttribute('list', 'mat-list');
+    closePickers();
     updateReqStock();
     if (R.again) { reqAgain(false); showErr($('#req-err'), ''); }
   }
@@ -2877,13 +3251,19 @@
     showErr(err, '');
     busy(form, true);
     try {
+      const fresh = R.id == null, unit = up($('#rq-unit').value), note = clean($('#rq-note').value);
       await call('mm_request_save', {
-        p_id: R.id == null ? null : Number(R.id),
+        p_id: fresh ? null : Number(R.id),
         p_data: {
-          kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value),
-          check: R.id == null && !R.again     // a new request is first checked against what is already asked for or on order
+          kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: unit, needed: needed, note: note,
+          check: fresh && !R.again     // a new request is first checked against what is already asked for or on order
         }
       });
+      // With no mail service set up, the email about a new request opens as a draft for the person to send.
+      if (fresh) {
+        openDraft(draftLink({ id: null, kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: unit, needed: needed, note: note,
+          byName: S.me ? S.me.name : '' }, R.dup));
+      }
       await syncNow();
       closeDialog($('#dlg-req'));
       toast(R.id == null ? 'Request sent.' : 'Request saved.');
@@ -2891,6 +3271,7 @@
       if (e && e.code === 'duplicate') {
         const d = e.info || {};
         reqAgain(true);
+        R.dup = d;
         showErr(err, trf(d.status === 'ordered' ? 'Already ordered: {0}, asked for by {1}.' : 'Already requested: {0}, by {1}. Not ordered yet.',
           fmt(d.qty) + (d.unit ? ' ' + d.unit : ''), d.byName || ''));
       } else {
@@ -2994,13 +3375,17 @@
   function mailTo() { return S.mail && Array.isArray(S.mail.to) ? S.mail.to.filter(a => typeof a === 'string' && a) : []; }
   function renderMail() {
     const to = mailTo(), why = S.mail.why || '', last = S.mail.last || null, pill = $('#mail-state');
+    // Drafts: the person who asks sends the email from their own mail app. Automatic: a mail service sends it.
     const st = !to.length ? { cls: 's-off', label: 'Off' }
-      : why ? { cls: 'low', label: 'Not set up' }
+      : why ? { cls: 'k-issue', label: 'Drafts' }
       : last && last.state === 'failed' ? { cls: 'out', label: 'Last email failed' }
-      : { cls: 's-received', label: 'On' };
+      : { cls: 's-received', label: 'Automatic' };
     pill.className = 'pill ' + st.cls;
     pill.textContent = tr(st.label);
     pill.hidden = false;
+    // The sender address and the test are for a mail service, so they show once one is there.
+    $('#mail-from-form').hidden = !S.mail.service;
+    $('#mail-test-row').hidden = !S.mail.service;
     const box = $('#mail-list'), sig = LANG + '\n' + to.join('\n');
     if (box.dataset.sig !== sig) {
       box.dataset.sig = sig;
@@ -3019,7 +3404,10 @@
   }
   async function saveMail(to, from) {
     const out = await call('mm_mail_save', { p_data: { to: to, from: from, link: appLink() } });
-    if (out && out.mail) S.mail = out.mail;
+    if (out && out.mail) {
+      S.mail = out.mail;
+      S.mailTo = out.mail.why ? mailTo() : [];     // drafts go to the list while nothing sends by itself
+    }
     schedule();
   }
   function mailFrom() { return S.mail && typeof S.mail.from === 'string' ? S.mail.from : ''; }
