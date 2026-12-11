@@ -78,7 +78,14 @@ async function fromCopy(req) {
   const cache = await caches.open(name);
   let hit = await cache.match(req, { ignoreVary: true });
   if (!hit && req.mode === 'navigate') hit = (await cache.match(HERE + 'index.html', { ignoreVary: true })) || (await cache.match(HERE, { ignoreVary: true }));
-  if (!hit) hit = await cache.match(req, { ignoreSearch: true, ignoreVary: true });
+  if (!hit) {
+    // One of the app's own files asked for by version (app.js?v=...) is only answered from a copy of that version.
+    // An older script under a newer page would be a page that half works.
+    let v = '';
+    try { v = new URL(req.url).searchParams.get('v') || ''; } catch (e) { v = ''; }
+    if (v && req.mode !== 'navigate' && name !== SHELL + v) return null;
+    hit = await cache.match(req, { ignoreSearch: true, ignoreVary: true });
+  }
   return hit || null;
 }
 

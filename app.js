@@ -562,7 +562,7 @@
     if (code === 'mail_off') return 'Email is not set up yet.';
     if (code === 'slow_down') return 'Too many test emails. Try again in a few minutes.';
     if (code === 'bad_key') return 'The database key in config.js was not accepted.';
-    if (code === 'server') return 'The database turned this down. Try again, and tell the admin if it keeps happening.';
+    if (code === 'server' || code === 'refused') return 'The database turned this down. Try again, and tell the admin if it keeps happening.';
     if (code === 'settled') return 'This line was already ordered, handed out or cut.';
     if (code === 'no_item') return 'This material is not in the yard list.';
     if (code === 'short') return trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info && e.info.on), tr((e.info && e.info.unit) || ''));
@@ -627,9 +627,18 @@
     }
     const status = res.status;
     if (res.ok) return res.json();
-    try { msg = String((await res.json()).message || ''); } catch (e) { /* no detail to read */ }
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* no detail to read */ }
+    msg = String((body && body.message) || '');
     if (status === 401 || status === 403) throw failure('bad_key', msg);
     if (status === 404) throw failure('no_setup', msg);
+    // The database read what was sent and said no, with its own error code. The same thing sent again gets the same
+    // answer, so this is a "no" and not "no service": a change that waits must not wait on it for ever.
+    if ((status === 400 || status === 409 || status === 422) && body && typeof body.code === 'string' && typeof body.message === 'string') {
+      const e = failure('refused', msg);
+      e.info = { error: 'refused', detail: (body.code + ' ' + body.message).slice(0, 200) };
+      throw e;
+    }
     if (status >= 400 && status < 500) throw failure('server', msg);
     throw failure('unavailable', msg);
   }
@@ -716,7 +725,9 @@
       if (!id || (a.p_id && !cur)) return;
       if (a.p_move_from && V.items.has(a.p_move_from)) V.items.set(a.p_move_from, Object.assign({}, V.items.get(a.p_move_from), { code: '' }));
       V.items.set(id, Object.assign({ id: id }, cur || {}, {
-        name: d.name, type: d.type || '', unit: d.unit || '', section: d.section || '', received: num(d.received), used: cur ? num(d.used) : 0,
+        name: d.name, type: d.type || '', unit: d.unit || '', section: d.section || '',
+        // a count the form left alone stays what it is now
+        received: cur && d.receivedSame ? num(cur.received) : num(d.received), used: !cur ? 0 : d.usedSame ? num(cur.used) : num(d.used),
         min: d.min == null ? null : d.min, code: d.code || '', wait: o.state !== 'sent'
       }));
     },
@@ -934,13 +945,26 @@
       throw failure('unavailable');
     }
   }
+  // Text the database cannot keep (half of an emoji left by a cut, a null character from a scanned code) is taken
+  // out before a change is saved, so one odd character cannot hold up everything waiting behind it.
+  function scrub(v) {
+    if (typeof v === 'string') return v.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]|\u0000/g, m => (m.length === 2 ? m : ''));
+    if (Array.isArray(v)) return v.map(scrub);
+    if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
+      const o = {};
+      for (const k of Object.keys(v)) o[k] = scrub(v[k]);
+      return o;
+    }
+    return v;
+  }
   /* A change that can wait for service. It is written to the phone first, then sent. The answer is the server's, or
      { queued: true } when there is no service: the change then shows on screen and goes out by itself later.
      label: how the change reads in the waiting list, as [text, value, value]. more: pictures that go with it. */
   async function send(fn, args, label, more) {
     if (!S.me || !S.token) throw failure('auth');
+    args = scrub(args);
     const base = Math.max(OUT.seq + 1, Date.now());
-    const op = { id: uuid(), seq: base, uid: S.me.id, fn: fn, args: args, at: Date.now(), label: label || [fn], state: 'wait' };
+    const op = { id: uuid(), seq: base, uid: S.me.id, fn: fn, args: args, at: Date.now(), label: scrub(label || [fn]), state: 'wait' };
     const pics = (more || []).map((p, i) => ({
       id: uuid(), seq: base + 1 + i, uid: op.uid, kind: 'photo', fn: 'mm_photo_put', pix: p.id, at: op.at, state: 'wait', label: ['Picture {0}', String(i + 1)],
       args: { p_id: p.id, p_delivery: p.delivery, p_pos: i, p_w: p.w, p_h: p.h }
@@ -1186,12 +1210,18 @@
   async function saveItem(id, f) {
     const cur = id == null ? null : S.items.get(id);
     const parts = [];
+    // was: the counts the form opened with. One the person did not touch is sent as "the same", and the server then
+    // leaves it as it is now: an issue or a delivery made since the form opened is not undone by saving it.
+    const was = cur && f.was ? f.was : null;
+    const sameR = !!was && was.received === f.received, sameU = !!was && was.used === f.used;
     if (cur) {
-      if (num(cur.received) !== f.received) parts.push(trf('Received changed from {0} to {1}', fmt(cur.received), fmt(f.received)));
-      if (num(cur.used) !== f.used) parts.push(trf('Used changed from {0} to {1}', fmt(cur.used), fmt(f.used)));
+      if (!sameR && num(cur.received) !== f.received) parts.push(trf('Received changed from {0} to {1}', fmt(cur.received), fmt(f.received)));
+      if (!sameU && num(cur.used) !== f.used) parts.push(trf('Used changed from {0} to {1}', fmt(cur.used), fmt(f.used)));
       if (f.reason) parts.push(f.reason.charAt(0).toUpperCase() + f.reason.slice(1));
     }
     const data = { name: f.name, type: f.type, unit: f.unit, section: f.section, received: f.received, used: id == null ? 0 : f.used, min: f.min, code: f.code };
+    if (sameR) data.receivedSame = true;
+    if (sameU) data.usedSame = true;
     if (id == null) data.newId = newItemId();      // named here, so it can be shown and used before the server has it
     let out;
     try {
@@ -1382,13 +1412,13 @@
     empty.replaceChildren();
     if (!S.itemsSeen) {
       empty.hidden = false;
-      empty.append(el('strong', { text: 'Loading the inventory' }), tr('Counts appear here in a moment.'));
+      empty.append(el('strong', { text: 'Loading the inventory' }));
     } else if (all.length === 0) {
       empty.hidden = false;
-      empty.append(el('strong', { text: 'No materials yet' }), tr(S.canWrite ? 'Add the first material to start tracking the yard.' : 'Nothing has been added to this inventory.'));
+      empty.append(el('strong', { text: 'No materials yet' }));
     } else if (shown.length === 0) {
       empty.hidden = false;
-      empty.append(el('strong', { text: 'No materials match' }), tr('Try a different search or clear the filters.'));
+      empty.append(el('strong', { text: 'No materials match' }));
     } else {
       empty.hidden = true;
     }
@@ -1459,8 +1489,7 @@
       box.replaceChildren(el('div', { class: 'empty' }, [el('strong', { text: 'Loading activity' })]));
     } else if (!shown.length) {
       box.replaceChildren(el('div', { class: 'empty' }, [
-        el('strong', { text: S.log.length ? 'No activity matches' : 'No activity yet' }),
-        S.log.length ? 'Try a different search.' : 'Issues, deliveries and count corrections show up here.'
+        el('strong', { text: S.log.length ? 'No activity matches' : 'No activity yet' })
       ]));
     } else {
       box.replaceChildren(...shown.map(logEl));
@@ -1634,6 +1663,7 @@
     const it = id == null ? null : S.items.get(id);
     if (id != null && !it) return;
     E.id = id; E.moveFrom = null; E.clashId = null; E.codeOnly = false; E.made = false;
+    E.was = it ? { received: num(it.received), used: num(it.used) } : null;
     const adding = !it;
     $('#it-code').value = adding ? cleanCode(preCode) : (it.code || '');
     $('#code-confirm').hidden = true;
@@ -1671,11 +1701,13 @@
       used: adding || $('#it-used').value.trim() === '' ? 0 : parseQty($('#it-used').value),
       min: $('#it-min').value.trim() === '' ? null : parseQty($('#it-min').value),
       reason: clean($('#it-reason').value),
-      code: cleanCode($('#it-code').value), moveFrom: null
+      code: cleanCode($('#it-code').value), moveFrom: null, was: adding ? null : E.was
     };
     if (!f.name) { showErr(err, 'Give the material a name.'); $('#it-name').focus(); return; }
     if (!(f.received >= 0) || !(f.used >= 0)) { showErr(err, 'Quantities must be zero or more.'); return; }
-    if (f.used > f.received) { showErr(err, 'Used can\'t be more than received.'); $('#it-used').focus(); return; }
+    // Only a count the person changed is checked: one left alone stays whatever the yard has now.
+    const touched = adding || !E.was || E.was.received !== f.received || E.was.used !== f.used;
+    if (touched && f.used > f.received) { showErr(err, 'Used can\'t be more than received.'); $('#it-used').focus(); return; }
     if (f.min != null && !(f.min >= 0)) { showErr(err, 'The alert level must be zero or more.'); $('#it-min').focus(); return; }
     if (f.min === 0) f.min = null;
     if (f.code.length > MAX_CODE) { showErr(err, trf('That QR code text is too long. Keep it under {0} characters.', MAX_CODE)); $('#it-code').focus(); return; }
@@ -3926,6 +3958,26 @@
 
   /* ---------- the two-week look-ahead ---------- */
 
+  // The look-ahead runs Monday to Saturday, two weeks at a time. From Thursday on it opens on the week ahead.
+  const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  function dateOf(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+  function mondayOf(iso) { return addDays(iso, -((dateOf(iso).getDay() + 6) % 7)); }
+  function weekStart() {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(S.reqWeek)) return S.reqWeek;
+    const t = today(), d = (dateOf(t).getDay() + 6) % 7;     // 0 = Monday
+    return addDays(mondayOf(t), d >= 3 ? 7 : 0);
+  }
+  function shortDay(iso) { const d = dateOf(iso); return d.toLocaleDateString(locale(), { weekday: 'short' }) + ' ' + d.getDate(); }
+  // The server asks for the same permission before it changes the look-ahead.
+  function canPlan() { return can('plan_edit'); }
+  function crewOf(week) {
+    const p = S.plan.get(week), c = p && Array.isArray(p.crew) ? p.crew : [];
+    return DAY_NAMES.map((n, i) => (typeof c[i] === 'string' ? c[i] : ''));
+  }
+
   // What a week needs, in the order it was written down. A line is only the plan until someone requests it.
   function linesOf(week, kind) {
     return Array.from(S.lines.values())
@@ -4594,7 +4646,7 @@
     $('#rv-none').hidden = shown.length > 0;
     $('#rv-none').textContent = tr($('#rv-find').value.trim() ? 'Nothing on order matches' : 'Nothing is on order');
     $('#rv-more').hidden = rows.length <= shown.length;
-    $('#rv-more').textContent = trf('{0} more. Search to find them.', fmt(rows.length - shown.length));
+    $('#rv-more').textContent = trf('{0} more', fmt(rows.length - shown.length));
     $('#rv-extra').replaceChildren(...RV.extra.map((x, i) => el('div', { class: 'ls-row', role: 'listitem' }, [
       el('div', { class: 'req-main' }, [el('strong', { text: x.name }), x.kind === 'equipment' ? el('span', { text: 'Equipment' }) : null]),
       el('span', { class: 'num rv-amt', text: fmt(x.qty) }),
@@ -4612,14 +4664,48 @@
     $('#rv-name-label').textContent = tr(RV.kind === 'equipment' ? 'Equipment' : 'Material');
     closePickers();
   }
-  function openRecv() {
-    if (!can('recv')) return;
+  // The delivery being written is kept on the phone as it is entered, pictures included, so closing the form, or the
+  // phone reloading the app behind the camera, does not lose it.
+  function recvKey() { return 'recv|' + (S.me ? S.me.id : ''); }
+  function keepRecv() {
+    if (!STORE || !S.me || !RV.id) return;
+    const d = { id: RV.id, got: Array.from(RV.got), extra: RV.extra, pics: RV.pics.map(p => ({ id: p.id, w: p.w, h: p.h })),
+      vendor: $('#rv-vendor').value, po: $('#rv-po').value, signed: $('#rv-signed').value, at: $('#rv-at').value, note: $('#rv-note').value };
+    const any = d.got.length || d.extra.length || d.pics.length || d.vendor.trim() || d.po.trim() || d.note.trim();
+    (any ? STORE.set(recvKey(), d) : STORE.del(recvKey())).catch(() => {});
+  }
+  function keepPic(p) { if (STORE) STORE.pixPut({ id: p.id, buf: p.buf, w: p.w, h: p.h }).catch(() => {}); }
+  async function openRecv() {
+    if (!can('recv') || RV.opening || $('#dlg-recv').open) return;
+    RV.opening = true;
+    const uid = S.me ? S.me.id : '';
+    let d = null;
+    const pics = [];
+    try {
+      d = STORE && uid ? await STORE.get(recvKey()) : null;
+      if (d && (typeof d.id !== 'string' || !d.id || S.deliveries.has(d.id))) d = null;       // that one was saved
+      for (const p of d && Array.isArray(d.pics) ? d.pics.slice(0, 20) : []) {
+        const k = await STORE.pixGet(p.id);
+        if (k && k.buf) pics.push({ id: p.id, buf: k.buf, w: p.w, h: p.h, url: URL.createObjectURL(new Blob([k.buf], { type: 'image/jpeg' })) });
+      }
+    } catch (e) {
+      d = null;
+    }
+    RV.opening = false;
+    if (!S.me || S.me.id !== uid) { for (const p of pics) URL.revokeObjectURL(p.url); return; }
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
-    RV.id = uuid(); RV.pics = []; RV.got = new Map(); RV.extra = [];
-    const now = new Date(), pad = n => String(n).padStart(2, '0');
-    $('#rv-vendor').value = ''; $('#rv-po').value = ''; $('#rv-note').value = ''; $('#rv-find').value = '';
-    $('#rv-signed').value = S.me ? S.me.name || '' : '';
-    $('#rv-at').value = today() + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+    RV.id = d ? d.id : uuid(); RV.pics = d ? pics : []; RV.got = new Map(); RV.extra = [];
+    if (d) {
+      for (const g of Array.isArray(d.got) ? d.got : []) {
+        const r = Array.isArray(g) ? S.requests.get(String(g[0])) : null;
+        if (r && r.status === 'ordered') RV.got.set(r.id, String(g[1] == null ? '' : g[1]));
+      }
+      RV.extra = (Array.isArray(d.extra) ? d.extra : []).filter(x => x && typeof x.name === 'string' && x.name && num(x.qty) > 0);
+    }
+    const now = new Date(), pad = n => String(n).padStart(2, '0'), txt = v => (d && typeof v === 'string' ? v : '');
+    $('#rv-vendor').value = txt(d && d.vendor); $('#rv-po').value = txt(d && d.po); $('#rv-note').value = txt(d && d.note); $('#rv-find').value = '';
+    $('#rv-signed').value = txt(d && d.signed) || (S.me ? S.me.name || '' : '');
+    $('#rv-at').value = d && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d.at || '') ? d.at : today() + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
     $('#rv-name').value = ''; $('#rv-qty').value = ''; $('#rv-unit').value = '';
     fillReqLists();
     fillDatalist($('#vendor-list'), Array.from(new Set(Array.from(S.deliveries.values(), d => d.vendor).concat(S.log.filter(e => e.kind === 'receive').map(e => e.who)).filter(Boolean))).sort(collator.compare).slice(0, 80));
@@ -4635,9 +4721,10 @@
     input.value = '';
     for (const f of files) {
       if (RV.pics.length >= 20) { showErr($('#recv-err'), 'A delivery holds 20 pictures.'); break; }
-      try { RV.pics.push(await shrink(f)); showErr($('#recv-err'), ''); }
+      try { const p = await shrink(f); RV.pics.push(p); keepPic(p); showErr($('#recv-err'), ''); }
       catch (e) { showErr($('#recv-err'), 'That picture could not be read.'); }
       renderRecv();
+      keepRecv();
     }
   }
   function addRecvExtra() {
@@ -4653,6 +4740,7 @@
     $('#rv-name').value = ''; $('#rv-qty').value = ''; $('#rv-unit').value = '';
     closePickers();
     renderRecv();
+    keepRecv();
     return true;
   }
   $('#rv-shoot').addEventListener('click', () => $('#rv-cam').click());
@@ -4663,8 +4751,9 @@
     const b = ev.target.closest('[data-pic]');
     if (!b) return;
     const p = RV.pics.splice(Number(b.dataset.pic), 1)[0];
-    if (p) URL.revokeObjectURL(p.url);
+    if (p) { URL.revokeObjectURL(p.url); if (STORE) STORE.pixDel(p.id).catch(() => {}); }
     renderRecv();
+    keepRecv();
   });
   $('#rv-kind').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-kind]');
@@ -4681,6 +4770,7 @@
   }
   for (const id of ['#rv-find', '#rv-vendor', '#rv-po', '#rv-signed', '#rv-at', '#rv-note']) {
     $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
+    if (id !== '#rv-find') { $(id).addEventListener('input', keepRecv); $(id).addEventListener('change', keepRecv); }
   }
   $('#rv-find').addEventListener('input', renderRecv);
   $('#rv-po').addEventListener('change', renderRecv);
@@ -4689,12 +4779,14 @@
     if (!b) return;
     RV.extra.splice(Number(b.dataset.del), 1);
     renderRecv();
+    keepRecv();
   });
   $('#rv-lines').addEventListener('change', ev => {
     const t = ev.target.closest('.rv-tick');
     if (!t) return;
     const box = t.closest('.rv-row').querySelector('.rv-qty');
     if (t.checked) RV.got.set(t.dataset.id, box.value); else RV.got.delete(t.dataset.id);
+    keepRecv();
   });
   $('#rv-lines').addEventListener('input', ev => {
     const b = ev.target.closest('.rv-qty');
@@ -4702,6 +4794,7 @@
     // typing an amount ticks the line
     RV.got.set(b.dataset.id, b.value);
     b.closest('.rv-row').querySelector('.rv-tick').checked = true;
+    keepRecv();
   });
   $('#rv-lines').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
   $('#recv-form').addEventListener('submit', async ev => {
@@ -4729,9 +4822,11 @@
       const out = await send('mm_delivery_save', { p_id: RV.id, p_data: data }, ['Delivery: {0}', vendor || po || fmtStamp(at)], more);
       for (const p of RV.pics) PHOTOS.set(p.id, p.url);      // already here: no need to read them back
       RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = '';
+      if (STORE) STORE.del(recvKey()).catch(() => {});
       closeDialog($('#dlg-recv'));
       toast('Delivery saved.', out.queued);
     } catch (e) {
+      for (const p of RV.pics) keepPic(p);      // turned down: the form stays open, and so do its pictures on the phone
       showErr(err, explain(e));
     } finally {
       busy(form, false);
@@ -4929,8 +5024,12 @@
     b.disabled = true;
     try {
       if (what === 'retry') {
-        o.state = 'wait'; delete o.why; delete o.info;
-        await STORE.outPut(o);
+        // a delivery that is tried again takes along its pictures, which were turned down only because it was
+        const also = o.fn === 'mm_delivery_save' ? OUT.ops.filter(x => x.kind === 'photo' && x.state === 'stuck' && x.args && x.args.p_delivery === o.args.p_id) : [];
+        for (const x of [o].concat(also)) {
+          x.state = 'wait'; delete x.why; delete x.info;
+          await STORE.outPut(x);
+        }
         kick(true);
       } else if (what === 'drop-yes') {
         // a delivery that is thrown away takes its pictures with it

@@ -94,6 +94,9 @@
     outDel(id, pixId) {
       return tx(['out', 'pix'], 'readwrite', s => { s('out').delete(id); if (pixId) s('pix').delete(pixId); });
     },
+    // A picture of a delivery still being written: kept here from the moment it is taken.
+    pixPut(p) { return tx(['pix'], 'readwrite', s => { s('pix').put(p); }); },
+    pixDel(id) { return tx(['pix'], 'readwrite', s => { s('pix').delete(id); }); },
     async pixGet(id) { const box = {}; await tx(['pix'], 'readonly', s => { asked(s('pix').get(id)).then(v => { box.v = v; }); }); return box.v || null; },
 
     b64(buf) {
@@ -115,8 +118,17 @@
       } catch (e) {
         throw fail('unavailable');
       }
-      // Anything but a plain answer counts as no service: only the database itself may turn a change down.
-      if (!res.ok) throw fail('unavailable');
+      // Anything but a plain answer counts as no service: only the database itself may turn a change down. It does
+      // that in its answer, or by refusing what was sent with its own error code. The same thing sent again would
+      // be refused again, so that change is marked and the ones behind it go on.
+      if (!res.ok) {
+        let body = null;
+        if (res.status === 400 || res.status === 409 || res.status === 422) { try { body = await res.json(); } catch (e) { body = null; } }
+        if (body && typeof body.code === 'string' && typeof body.message === 'string') {
+          throw fail('refused', { error: 'refused', detail: (body.code + ' ' + body.message).slice(0, 200) });
+        }
+        throw fail('unavailable');
+      }
       let out;
       try { out = await res.json(); } catch (e) { throw fail('unavailable'); }
       if (out && typeof out === 'object' && typeof out.error === 'string') throw fail(out.error, out);
