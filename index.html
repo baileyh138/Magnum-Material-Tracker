@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.170511">
+<meta name="mm-version" content="20261211.174204">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.170511"></script>
+<script defer src="config.js?v=20261211.174204"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -285,21 +285,6 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 28px; }
 .sel select { padding-right: 28px; }
 .sel { flex: 0 1 auto; }
 .only-cards { display: none; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip-btn {
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 14px;
-  font-weight: 600;
-}
-.chip-btn .c { margin-left: 6px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-.chip-btn:hover { border-color: var(--muted); }
-.chip-btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
-.chip-btn[aria-pressed="true"] .c { color: inherit; opacity: .75; }
-.chip-btn.tagless { border-style: dashed; border-color: var(--muted); }
-.chip-btn.tagless[aria-pressed="true"] { border-style: solid; border-color: var(--ink); }
 .qr-tag { margin-left: 8px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--accent); }
 .count { margin: 0; font-size: 14px; color: var(--muted); }
 .count button { padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; text-decoration: underline; }
@@ -920,9 +905,6 @@ button.req.dv:hover { background: var(--surface-2); }
   .toolbar.stick { flex-wrap: wrap; margin: -6px -16px; padding: 6px 16px; }
   .toolbar.stick .search { flex: 3 1 160px; }
   .toolbar.stick > .btn { flex: 1 1 auto; }
-  .chips { flex-wrap: nowrap; margin: 0 -16px; padding: 1px 16px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chip-btn { flex: 0 0 auto; }
   .bnav { gap: 2px; padding-inline: 6px; }
   .bnav-item { font-size: 11px; }
   .bnav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -970,7 +952,6 @@ button.req.dv:hover { background: var(--surface-2); }
   .search input, .sel select, .fields input:not([type="checkbox"]), .fields select, .inp { min-height: 46px; }
   .seg button { min-height: 44px; }
   .check { min-height: 44px; }
-  .chip-btn { min-height: 40px; padding: 0 14px; }
   .tab { padding: 11px 16px; }
   .lhead button { min-height: 40px; }
   .menu-pop button { padding: 13px 12px; }
@@ -1078,6 +1059,10 @@ button.req.dv:hover { background: var(--surface-2); }
       </div>
       <div class="toolbar filters">
         <div class="sel">
+          <label class="sr" for="f-type">Type</label>
+          <select id="f-type"><option value="">All types</option></select>
+        </div>
+        <div class="sel">
           <label class="sr" for="f-section">Section</label>
           <select id="f-section"><option value="">All sections</option></select>
         </div>
@@ -1095,7 +1080,6 @@ button.req.dv:hover { background: var(--surface-2); }
       </div>
     </div>
 
-    <div class="chips" id="type-chips" role="group" aria-label="Filter by material type"></div>
     <p class="count" id="count-line"></p>
 
     <div class="list">
@@ -1965,8 +1949,8 @@ button.req.dv:hover { background: var(--surface-2); }
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="outbox.js?v=20261211.170511"></script>
-<script defer src="catalog.js?v=20261211.170511"></script>
-<script defer src="app.js?v=20261211.170511"></script>
+<script defer src="outbox.js?v=20261211.174204"></script>
+<script defer src="catalog.js?v=20261211.174204"></script>
+<script defer src="app.js?v=20261211.174204"></script>
 </body>
 </html>

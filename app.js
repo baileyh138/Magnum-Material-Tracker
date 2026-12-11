@@ -1361,34 +1361,31 @@
     dl.dataset.sig = sig;
   }
 
+  // The types a material is sorted into, in the order the yard thinks of them. They are offered when a material is
+  // added or edited, and any other type can still be typed. CON-SUPPLIES is the yard's own name for general supplies.
+  const TYPES = ['WIRE & CABLE', 'CONDUIT & FITTINGS', 'PVC', 'CABLE TRAY', 'STRUT & SUPPORTS', 'BOXES & COVERS', 'DEVICES', 'LIGHTING',
+    'GEAR & BREAKERS', 'LUGS & TERMINATIONS', 'GROUNDING', 'HARDWARE', 'TOOLS & BLADES', 'TAPE & LABELS', 'SITE MATERIALS',
+    'OILS & FLUIDS', 'SAFETY', 'CON-SUPPLIES'];
   function renderInventory() {
     const all = Array.from(S.items.values());
     const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
-    // type chips and filter lists come from the data
+    // the type and section filters hold what the data holds
     const types = new Map(), sections = new Set(), units = new Set();
-    let noSection = 0, untagged = 0;
+    let noSection = 0;
     for (const it of all) {
       const t = it.type || '';
       types.set(t, (types.get(t) || 0) + 1);
       if (it.section) sections.add(it.section); else noSection++;
       if (it.unit) units.add(it.unit);
-      if (!it.code) untagged++;
     }
-    const typeNames = Array.from(types.keys()).filter(Boolean).sort(collator.compare);
+    const typeAt = t => { const i = TYPES.indexOf(t); return i < 0 ? TYPES.length : i; };
+    const typeNames = Array.from(types.keys()).filter(Boolean).sort((a, b) => (typeAt(a) - typeAt(b)) || collator.compare(a, b));
     if (S.type && !types.has(S.type === '__none' ? '' : S.type)) S.type = '';
-    const chips = [['', 'All types', all.length]].concat(typeNames.map(t => [t, t, types.get(t)]));
-    if (types.has('')) chips.push(['__none', 'No type', types.get('')]);
-    const chipSig = LANG + JSON.stringify(chips) + '|' + S.type + '|' + untagged + '|' + S.noCode;
-    const chipBox = $('#type-chips');
-    if (chipBox.dataset.sig !== chipSig) {
-      chipBox.replaceChildren(...chips.map(c => el('button', {
-        type: 'button', class: 'chip-btn', 'data-type': c[0], 'aria-pressed': String((S.type || '') === c[0])
-      }, [c[1], el('span', { class: 'c', text: String(c[2]) })])));
-      // a separate switch, not a type: what still needs a QR code
-      chipBox.dataset.sig = chipSig;
-    }
-    chipBox.hidden = all.length === 0;
+    const typeOpts = [['', 'All types']].concat(typeNames.map(t => [t, t + ' (' + fmt(types.get(t)) + ')']));
+    if (types.has('')) typeOpts.push(['__none', tr('No type') + ' (' + fmt(types.get('')) + ')']);
+    fillSelect($('#f-type'), typeOpts, S.type);
+    S.type = $('#f-type').value;
 
     if (S.area && S.section === S.area) sections.add(S.area);
     const sectionNames = Array.from(sections).sort(collator.compare);
@@ -1397,7 +1394,7 @@
     fillSelect($('#f-section'), secOpts, S.section);
     S.section = $('#f-section').value;
     $('#btn-place').hidden = !(S.canWrite && S.section && S.section !== '__none');
-    fillDatalist($('#type-list'), typeNames);
+    fillDatalist($('#type-list'), TYPES.concat(typeNames.filter(t => TYPES.indexOf(t) < 0)));
     fillDatalist($('#unit-list'), Array.from(units).sort(collator.compare));
     fillDatalist($('#section-list'), sectionNames);
 
@@ -1548,7 +1545,7 @@
         if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
       }
     }
-    const openReqs = reqInside ? Array.from(S.requests.values()).filter(r => r.status === 'open').length : 0;
+    const openReqs = reqInside ? reqsSeen().filter(r => r.status === 'open').length : 0;
     $('#btn-requests').hidden = !reqInside;
     $('#req-open-n').textContent = openReqs ? fmt(openReqs) : '';
     $('#req-open-n').hidden = !openReqs;
@@ -1590,7 +1587,7 @@
   function firstView() { return VIEWS.find(canView) || 'settings'; }
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
-    inventory: '#rows, #type-chips, #found-card, #found-actions, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
+    inventory: '#rows, #f-type, #f-section, #found-card, #found-actions, #type-list, #unit-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
     requests: '#reqs, #req-count, #req-tiles .n, #req-unit-list',
     plan: '#plan-weeks, #week-range',
     activity: '#log, #log-count, #delivs, #deliv-count'
@@ -2736,7 +2733,7 @@
       two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' })
     };
     const weekList = [w1, addDays(w1, 7)], job = jobCode();
-    const all = Array.from(S.requests.values()).sort(byNeeded);
+    const all = reqsSeen().sort(byNeeded);
     const by = [];
     for (const w of weekList) { const p = S.plan.get(w); if (p && p.byName && by.indexOf(p.byName) < 0) by.push(p.byName); }
     if (!by.length && S.me && S.me.name) by.push(S.me.name);
@@ -3190,7 +3187,7 @@
     RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; LM.lines = []; LM.id = ''; DV.id = ''; DV.run++;
     $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #type-chips, #found-card, #found-actions, #ls-lines, #rv-lines, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #found-card, #found-actions, #ls-lines, #rv-lines, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
     for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #deliv-count, #fill-item, #fill-have, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
@@ -3272,6 +3269,12 @@
   };
   const R = { id: null, kind: 'material' };      // the open "edit line" dialog
   function isLive(r) { return r.status === 'open' || r.status === 'ordered'; }
+  // The requests this person has in front of them: everyone's, or only their own. Someone who receives deliveries
+  // also holds the lines that are on order, whoever asked. Those are for the delivery form and show nowhere else.
+  function reqsSeen() {
+    const all = Array.from(S.requests.values());
+    return can('req') || !S.me ? all : all.filter(r => r.by === S.me.id);
+  }
   function amount(q) { return fmt(q.qty) + (q.unit ? ' ' + q.unit : ''); }
   // Two requests are for the same thing when they are tied to the same yard material or carry the same name.
   function sameThing(a, b) {
@@ -3290,7 +3293,7 @@
   function sameLive(x, exceptId) {
     if (TWINS.gen !== S.gen) {
       const by = new Map();
-      for (const r of S.requests.values()) {
+      for (const r of reqsSeen()) {
         if (!isLive(r)) continue;
         for (const k of thingKeys(r)) { const a = by.get(k); if (a) a.push(r); else by.set(k, [r]); }
       }
@@ -3836,7 +3839,7 @@
   }
   function renderRequests() {
     const t = today(), end = addDays(t, 13), group = reqGroup();
-    const all = Array.from(S.requests.values());
+    const all = reqsSeen();
     // Next 2 weeks: everything needed from today through 13 days out, plus anything overdue that is still waiting or on order.
     const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || isLive(r)));
     const counts = { all: 0, open: 0, ordered: 0, received: 0 };
@@ -5142,7 +5145,9 @@
   const ALL_PERMS = ['inv', 'inv_edit', 'log', 'req', 'req_make', 'req_manage', 'plan', 'plan_edit', 'recv'];
   // What a role starts with when an account is made. The admin can then tick or untick anything.
   // A foreman sends material lists and sees his own. A general foreman also plans the look-ahead.
-  const ROLE_PERMS = { admin: ALL_PERMS, material: ALL_PERMS, gf: ['inv', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
+  // The material manager keeps the yard: issues, receives deliveries with their paperwork, edits materials, and sends
+  // lists for what the yard itself needs. Other people's requests are not his to see or to order.
+  const ROLE_PERMS = { admin: ALL_PERMS, material: ['inv', 'inv_edit', 'log', 'req_make', 'recv'], gf: ['inv', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
   const U = { id: null };     // open user dialog (null id = new)
   const VIEW_ROLES = ['admin', 'material', 'gf', 'foreman', 'other'];
   // Admin: use this phone as another role, with the permissions that role starts with. The server changes what this
@@ -5481,6 +5486,7 @@
 
   $('#q').addEventListener('input', ev => { S.q = ev.target.value; schedule(); });
   $('#f-section').addEventListener('change', ev => { S.section = ev.target.value; S.area = ''; schedule(); });
+  $('#f-type').addEventListener('change', ev => { S.type = ev.target.value; schedule(); });
   $('#f-sort').addEventListener('change', ev => {
     const p = ev.target.value.split(':');
     S.sort = p[0]; S.dir = Number(p[1]) || 1;
@@ -5497,12 +5503,6 @@
     const t = ev.target.closest('.tile');
     if (!t) return;
     S.status = t.dataset.k;
-    schedule();
-  });
-  $('#type-chips').addEventListener('click', ev => {
-    const b = ev.target.closest('.chip-btn');
-    if (!b) return;
-    if (b.dataset.nocode) S.noCode = !S.noCode; else S.type = b.dataset.type;
     schedule();
   });
   $('#count-line').addEventListener('click', ev => {
