@@ -370,7 +370,7 @@
     if (splashEnding || !splash) return;
     splashEnding = true;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const wait = Math.max(0, (calm ? 500 : 1400) - (Date.now() - splashAt));
+    const wait = Math.max(0, (calm ? 500 : 1500) - (Date.now() - splashAt));     // long enough to see the mark light up
     setTimeout(() => { if (splash.isConnected) splash.classList.add('done'); openPending(); }, wait);
   }
   // Opened with a code after the # in the address: show that material.
@@ -400,7 +400,7 @@
     window.addEventListener('resize', fitSplash);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', fitSplash);
     splash.addEventListener('animationend', ev => {
-      if (ev.target !== splash || ev.animationName !== 'splash-out') return;
+      if (ev.target !== splash || (ev.animationName !== 'splash-out' && ev.animationName !== 'splash-leave')) return;
       splash.remove();
       window.removeEventListener('resize', fitSplash);
       if (window.visualViewport) window.visualViewport.removeEventListener('resize', fitSplash);
