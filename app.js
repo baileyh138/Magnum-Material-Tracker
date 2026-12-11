@@ -19,7 +19,7 @@
     db: null, user: null, downloads: null, uid: null,
     token: '', me: null, rev: 0, misses: 0, gate: false,
     requests: new Map(), lists: new Map(), deliveries: new Map(), plan: new Map(), lines: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
-    reqStatus: 'all', reqRange: '14', reqGroup: '', reqCap: 150, reqWeek: '', reqConfirm: null, planOpen: new Set(),
+    reqStatus: 'all', reqRange: '14', reqGroup: '', reqCap: 150, reqWeek: '', reqConfirm: null, reqDelete: null, planOpen: new Set(),
     actTab: 'log', dvQ: '', dvGroup: '', dvOpen: new Map(), area: '', online: true,
     canWrite: false, canWriteKnown: true,
     items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false, pendingCode: '',
@@ -299,6 +299,8 @@
     'New line': 'Línea nueva', 'Edit line': 'Editar línea', 'Save and add another': 'Guardar y agregar otra',
     'Line added.': 'Línea agregada.', 'Line saved.': 'Línea guardada.', 'Line deleted.': 'Línea eliminada.',
     'Add': 'Agregar', 'Delete': 'Eliminar', 'Quantity': 'Cantidad', 'Unit or packaging': 'Unidad o empaque',
+    'Delete this line?': '¿Eliminar esta línea?', 'Delete this list?': '¿Eliminar esta lista?', 'Delete list': 'Eliminar lista',
+    'Delete this delivery?': '¿Eliminar esta entrega?', 'Delivery deleted.': 'Entrega eliminada.', 'List deleted.': 'Lista eliminada.',
     'Request emails': 'Correos de solicitudes', 'Email address': 'Correo electrónico', 'Send from': 'Enviar desde',
     'Send test email': 'Enviar correo de prueba', 'Remove': 'Quitar', 'Drafts': 'Borradores', 'Automatic': 'Automático', 'Email': 'Correo',
     'Last email failed': 'Falló el último correo', 'That is not an email address.': 'Eso no es un correo electrónico.',
@@ -1112,13 +1114,21 @@
       BASE.log = Array.from(m.values()).sort((a, b) => num(b.at) - num(a.at)).slice(0, OLDER.log.length ? 5000 : LOG_LIMIT);
     }
     // A single request that was cancelled is gone. A line cut from a list stays, so the person who asked sees it was cut.
-    for (const r of d.requests || []) take('requests', r.id, r, r.status === 'cancelled' && !r.listId);
+    // A line an admin deleted is gone for everyone, including from the older ones read earlier.
+    for (const r of d.requests || []) {
+      if (r.deleted) OLDER.requests.delete(r.id);
+      take('requests', r.id, r, !!r.deleted || (r.status === 'cancelled' && !r.listId));
+    }
     for (const l of d.lists || []) if (l && l.id) take('lists', l.id, l, false);
     for (const p of d.plan || []) if (p && /^\d{4}-\d{2}-\d{2}$/.test(p.week || '')) take('plan', p.week, p, false);
     for (const l of d.planLines || []) {
       if (l && l.id) take('lines', l.id, l, l.deleted || !/^\d{4}-\d{2}-\d{2}$/.test(l.week || ''));
     }
-    for (const v of d.deliveries || []) if (v && v.id) take('deliveries', v.id, v, false);
+    for (const v of d.deliveries || []) {
+      if (!v || !v.id) continue;
+      if (v.deleted) OLDER.deliveries.delete(v.id);
+      take('deliveries', v.id, v, !!v.deleted);
+    }
     S.site = d.site || null;
     if (d.full) S.mail = d.mail && typeof d.mail === 'object' ? d.mail : null;     // the request-email settings: admins only
     // Who a request is emailed to, when the email is a draft the person sends. It comes on a full load and when it changes.
@@ -3743,6 +3753,14 @@
     ]));
     if (tempId(r.id)) return row;       // nothing can be done to it until the server has it
     const manage = can('req_manage'), mine = !!S.me && r.by === S.me.id;
+    if (S.reqDelete === r.id && isAdmin()) {
+      row.append(el('div', { class: 'confirm' }, [
+        el('p', { text: 'Delete this line?' }),
+        el('button', { type: 'button', class: 'btn danger', 'data-req': 'del-yes', 'data-id': r.id, text: 'Delete' }),
+        el('button', { type: 'button', class: 'btn', 'data-req': 'del-no', 'data-id': r.id, text: 'Keep it' })
+      ]));
+      return row;
+    }
     if (S.reqConfirm === r.id) {
       const box = el('div', { class: 'confirm' }, [el('p', { text: manage ? 'Cut this line?' : 'Take this off the list?' })]);
       if (manage) box.append(el('input', { type: 'text', class: 'cut-why', maxlength: '200', 'aria-label': 'Reason', placeholder: tr('Reason'), autocomplete: 'off' }));
@@ -3766,6 +3784,8 @@
     } else if (mine && can('req_make') && r.status === 'open') {
       act.append(reqBtn('edit', r.id, 'Edit', 'quiet'), reqBtn('cut', r.id, 'Take off', 'quiet'));
     }
+    // An admin can take any line out, whatever became of it, for when it was entered by mistake.
+    if (isAdmin()) act.append(reqBtn('del', r.id, 'Delete', 'quiet'));
     row.append(act);
     return row;
   }
@@ -3793,7 +3813,18 @@
     // The person's own list can be emailed again while lines still wait, as a draft in their mail app.
     const draft = mine && open.length ? draftLink(l, open) : '';
     if (draft) side.append(el('a', { class: 'btn small quiet', href: draft, text: 'Email' }));
+    const sent = !l.wait && !tempId(l.id) && rows.some(r => !tempId(r.id));
+    if (isAdmin() && sent && S.reqDelete !== 'list:' + l.id) {
+      side.append(el('button', { type: 'button', class: 'btn small quiet', 'data-req': 'list-del', 'data-list': l.id, text: 'Delete list' }));
+    }
     head.append(side);
+    if (isAdmin() && sent && S.reqDelete === 'list:' + l.id) {
+      head.append(el('div', { class: 'confirm' }, [
+        el('p', { text: 'Delete this list?' }),
+        el('button', { type: 'button', class: 'btn danger', 'data-req': 'list-del-yes', 'data-list': l.id, text: 'Delete' }),
+        el('button', { type: 'button', class: 'btn', 'data-req': 'list-del-no', 'data-list': l.id, text: 'Keep it' })
+      ]));
+    }
     return head;
   }
   function renderRequests() {
@@ -4532,6 +4563,16 @@
       busy(form, false);
     }
   });
+  // Admin: takes out a request line, a whole list or a delivery that was entered by mistake. The server keeps the
+  // rows, marked. It needs service: a delete is not something to leave waiting on a phone.
+  async function adminDelete(what, id) {
+    await call('mm_delete', { p_what: what, p_id: String(id) });
+    if (what === 'delivery') OLDER.deliveries.delete(id);
+    else if (what === 'request') OLDER.requests.delete(id);
+    else for (const [k, r] of Array.from(OLDER.requests)) if (r.listId === id) OLDER.requests.delete(k);
+    rebuild();
+    await syncNow();
+  }
   $('#reqs').addEventListener('keydown', ev => {
     if (ev.key !== 'Enter' || !ev.target.classList.contains('cut-why')) return;
     ev.preventDefault();
@@ -4543,13 +4584,30 @@
     if (!b || b.disabled) return;
     const what = b.dataset.req;
     if (what === 'order-all') { openOrder(String(b.dataset.ids || '').split(',')); return; }
+    if (what === 'list-del') { S.reqDelete = 'list:' + b.dataset.list; S.reqConfirm = null; schedule(); return; }
+    if (what === 'list-del-no') { S.reqDelete = null; schedule(); return; }
+    if (what === 'list-del-yes') {
+      b.disabled = true;
+      try {
+        await adminDelete('list', b.dataset.list);
+        S.reqDelete = null;
+        toast('List deleted.');
+      } catch (e) {
+        b.disabled = false;
+        toast(explain(e));
+      }
+      schedule();
+      return;
+    }
     const id = b.dataset.id, r = S.requests.get(id);
     if (!r) return;
+    if (what === 'del') { S.reqDelete = id; S.reqConfirm = null; schedule(); return; }
+    if (what === 'del-no') { S.reqDelete = null; schedule(); return; }
     if (what === 'edit') { openReq(id); return; }
     if (what === 'order') { openOrder([id]); return; }
     if (what === 'fill') { openFill(id); return; }
     const why = b.closest('.req').querySelector('.cut-why');
-    if (what === 'cut') { S.reqConfirm = id; schedule(); return; }
+    if (what === 'cut') { S.reqConfirm = id; S.reqDelete = null; schedule(); return; }
     if (what === 'cut-no') { if (why) why.blur(); S.reqConfirm = null; schedule(); return; }
     b.disabled = true;
     try {
@@ -4562,6 +4620,10 @@
         toast('Marked received.', (await act(r, 'received', {}, 'Received {0}')).queued);
       } else if (what === 'reopen') {
         toast('Back to not ordered.', (await act(r, 'reopen', {}, 'Reopen {0}')).queued);
+      } else if (what === 'del-yes') {
+        await adminDelete('request', id);
+        S.reqDelete = null;
+        toast('Line deleted.');
       }
       schedule();
     } catch (e) {
@@ -4940,9 +5002,31 @@
     }
     if (ids.length) body.push(grid);
     $('#dv-body').replaceChildren(...body);
+    // An admin can take a delivery out. One still waiting on this phone is thrown away from the waiting list instead.
+    $('#dv-delete').hidden = !isAdmin() || !!d.wait;
+    $('#dv-confirm').hidden = true;
+    $('#dv-delete-yes').disabled = false;
+    showErr($('#dv-err'), '');
     openDialog($('#dlg-deliv'));
     $('#deliv-heading').focus();
   }
+  $('#dv-delete').addEventListener('click', () => { showErr($('#dv-err'), ''); $('#dv-confirm').hidden = false; $('#dv-delete-no').focus(); });
+  $('#dv-delete-no').addEventListener('click', () => { $('#dv-confirm').hidden = true; });
+  $('#dv-delete-yes').addEventListener('click', async ev => {
+    const b = ev.currentTarget, id = DV.id;
+    if (b.disabled || !isAdmin() || !S.deliveries.has(id)) return;
+    b.disabled = true;
+    try {
+      await adminDelete('delivery', id);
+      closeDialog($('#dlg-deliv'));
+      toast('Delivery deleted.');
+    } catch (e) {
+      $('#dv-confirm').hidden = true;
+      showErr($('#dv-err'), explain(e));
+    } finally {
+      b.disabled = false;
+    }
+  });
   $('#delivs').addEventListener('click', ev => {
     const g = ev.target.closest('[data-group]');
     if (g) { S.dvOpen.set(g.dataset.group, g.getAttribute('aria-expanded') !== 'true'); schedule(); return; }
@@ -5266,6 +5350,14 @@
     if (TOUCH.matches && u) $('#user-heading').focus(); else $('#us-name').focus();
   }
   $('#us-role').addEventListener('change', ev => { setPermChecks(ROLE_PERMS[ev.target.value] || [], ev.target.value === 'admin'); });
+  // Being able to change something includes seeing it, so the two boxes move together. The server does the same.
+  const PERM_NEEDS = { inv_edit: 'inv', req_manage: 'req', plan_edit: 'plan' };
+  $('#us-perms').addEventListener('change', ev => {
+    const c = ev.target, box = v => $('#us-perms').querySelector('input[value="' + v + '"]');
+    if (!c || c.type !== 'checkbox') return;
+    if (c.checked && PERM_NEEDS[c.value]) box(PERM_NEEDS[c.value]).checked = true;
+    if (!c.checked) for (const k of Object.keys(PERM_NEEDS)) if (PERM_NEEDS[k] === c.value) box(k).checked = false;
+  });
   $('#btn-user-add').addEventListener('click', () => openUser(null));
   $('#users').addEventListener('click', ev => {
     const b = ev.target.closest('[data-user]');
