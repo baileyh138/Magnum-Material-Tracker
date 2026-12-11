@@ -301,6 +301,7 @@
     'Add': 'Agregar', 'Delete': 'Eliminar', 'Quantity': 'Cantidad', 'Unit or packaging': 'Unidad o empaque',
     'Delete this line?': '¿Eliminar esta línea?', 'Delete this list?': '¿Eliminar esta lista?', 'Delete list': 'Eliminar lista',
     'Delete this delivery?': '¿Eliminar esta entrega?', 'Delivery deleted.': 'Entrega eliminada.', 'List deleted.': 'Lista eliminada.',
+    'View as': 'Ver como', 'Viewing as {0}': 'Viendo como {0}', 'Back to admin': 'Volver a admin',
     'Request emails': 'Correos de solicitudes', 'Email address': 'Correo electrónico', 'Send from': 'Enviar desde',
     'Send test email': 'Enviar correo de prueba', 'Remove': 'Quitar', 'Drafts': 'Borradores', 'Automatic': 'Automático', 'Email': 'Correo',
     'Last email failed': 'Falló el último correo', 'That is not an email address.': 'Eso no es un correo electrónico.',
@@ -665,6 +666,9 @@
 
   function can(p) { return !!S.me && (S.me.role === 'admin' || (S.me.perms || []).indexOf(p) >= 0); }
   function isAdmin() { return !!S.me && S.me.role === 'admin'; }
+  // An admin using the app as another role (Settings, View as). The server treats the session as that role for
+  // everything, so the page is that role too. This only says the way back should be offered.
+  function viewAs() { return S.me && S.me.role !== 'admin' && typeof S.me.viewAs === 'string' ? S.me.viewAs : ''; }
   function permSig(me) { return me ? me.role + '|' + (me.perms || []).slice().sort().join(',') : ''; }
 
   function keep(key, value) {
@@ -1525,6 +1529,9 @@
     $('#site-label').hidden = !label;
     $('#banner').textContent = tr(S.banner);
     $('#banner').hidden = !S.banner;
+    const as = viewAs();
+    $('#as-bar').hidden = !as;
+    $('#as-text').textContent = as ? trf('Viewing as {0}', tr(ROLES[as] || as)) : '';
     if (S.me && !canView(S.view)) {
       S.view = firstView();
       try { history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
@@ -5137,6 +5144,27 @@
   // A foreman sends material lists and sees his own. A general foreman also plans the look-ahead.
   const ROLE_PERMS = { admin: ALL_PERMS, material: ALL_PERMS, gf: ['inv', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
   const U = { id: null };     // open user dialog (null id = new)
+  const VIEW_ROLES = ['admin', 'material', 'gf', 'foreman', 'other'];
+  // Admin: use this phone as another role, with the permissions that role starts with. The server changes what this
+  // session is, so everything seen and everything refused is what that role really gets. Needs service.
+  async function setViewAs(role) {
+    const pick = $('#view-as'), back = $('#as-exit');
+    if (pick.disabled) return;
+    pick.disabled = true; back.disabled = true;
+    try {
+      await call('mm_view_as', { p_role: role === 'admin' ? '' : role, p_perms: role === 'admin' ? [] : ROLE_PERMS[role] || [] });
+      S.reqDelete = null; S.reqConfirm = null;
+      await syncNow();        // the answer carries the new role, and the page starts over with what it may see
+    } catch (e) {
+      toast(explain(e));
+    } finally {
+      pick.disabled = false; back.disabled = false;
+      delete pick.dataset.sig;
+      schedule();
+    }
+  }
+  $('#view-as').addEventListener('change', ev => { if (VIEW_ROLES.indexOf(ev.target.value) >= 0) setViewAs(ev.target.value); });
+  $('#as-exit').addEventListener('click', () => setViewAs('admin'));
 
   function renderSettings() {
     $('#me-name').textContent = S.me ? S.me.name : '';
@@ -5146,6 +5174,14 @@
     for (const k of Object.keys(exp)) $('#exp-' + k).hidden = !exp[k];
     $('#card-export').hidden = !exp.inventory && !exp.activity && !exp.requests && !exp.deliveries;
     const admin = isAdmin();
+    // View as: for admins, and for an admin who is in another role's view right now
+    const as = viewAs(), pick = $('#view-as'), sig = LANG + '|' + (as || 'admin');
+    $('#card-view').hidden = !admin && !as;
+    if ((admin || as) && pick.dataset.sig !== sig) {
+      pick.replaceChildren(...VIEW_ROLES.map(k => el('option', { value: k, text: ROLES[k] })));
+      pick.value = as || 'admin';
+      pick.dataset.sig = sig;
+    }
     $('#card-backup').hidden = !admin;
     if (!admin) $('#backup-state').textContent = '';
     $('#card-site').hidden = !admin;

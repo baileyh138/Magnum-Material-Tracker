@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.164530">
+<meta name="mm-version" content="20261211.170511">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.164530"></script>
+<script defer src="config.js?v=20261211.170511"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -243,6 +243,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 28px; }
 .foot span { position: relative; padding: 0 2px 4px; font: 600 14px/1 var(--font-display); letter-spacing: .22em; text-transform: uppercase; color: var(--muted); }
 .view { display: grid; gap: 12px; }
 .banner { margin: 0; padding: 10px 14px; border-radius: var(--radius); background: var(--warn-soft); color: var(--warn); font-weight: 500; }
+.as-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 8px 8px 14px; }
+.as-bar[hidden] { display: none; }
 
 /* Status tiles */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -1051,6 +1053,10 @@ button.req.dv:hover { background: var(--surface-2); }
 
 <main>
   <p class="banner" id="banner" role="status" hidden></p>
+  <div class="banner as-bar" id="as-bar" role="status" hidden>
+    <span id="as-text"></span>
+    <button type="button" class="btn small" id="as-exit">Back to admin</button>
+  </div>
 
   <section class="view" id="view-inventory" aria-labelledby="tab-inventory">
     <div class="tiles" id="tiles" role="group" aria-label="Filter by stock status">
@@ -1210,6 +1216,12 @@ button.req.dv:hover { background: var(--surface-2); }
         <div class="card-row">
           <button type="button" class="btn" id="btn-pass">Change password</button>
           <button type="button" class="btn" id="btn-signout">Sign out</button>
+        </div>
+      </div>
+      <div class="card" id="card-view" hidden>
+        <h2><label for="view-as">View as</label></h2>
+        <div class="sel">
+          <select id="view-as"></select>
         </div>
       </div>
       <div class="card">
@@ -1953,8 +1965,8 @@ button.req.dv:hover { background: var(--surface-2); }
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="outbox.js?v=20261211.164530"></script>
-<script defer src="catalog.js?v=20261211.164530"></script>
-<script defer src="app.js?v=20261211.164530"></script>
+<script defer src="outbox.js?v=20261211.170511"></script>
+<script defer src="catalog.js?v=20261211.170511"></script>
+<script defer src="app.js?v=20261211.170511"></script>
 </body>
 </html>
