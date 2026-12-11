@@ -171,6 +171,20 @@
             if (env.onStuck) env.onStuck(op);
             continue;
           }
+          // A yard count the server took only part of: the materials that had moved since they were counted were
+          // left alone. Those lines stay on the phone, marked, so the person sees them and counts them again.
+          if (op.fn === 'mm_count' && out && Array.isArray(out.skipped) && out.skipped.length) {
+            const left = out.skipped.filter(s => s && typeof s.id === 'string').slice(0, 500), ids = new Set(left.map(s => s.id));
+            const lines = ((op.args && op.args.p_data && op.args.p_data.lines) || []).filter(l => l && ids.has(l.id));
+            op.args = { p_data: { lines: lines } };
+            op.label = [lines.length === 1 ? 'Yard count: {0} material' : 'Yard count: {0} materials', String(lines.length)];
+            op.state = 'stuck';
+            op.why = 'moved';
+            op.info = { error: 'moved', skipped: left.map(s => ({ id: s.id, name: typeof s.name === 'string' ? s.name : '' })) };
+            await api.outPut(op);
+            if (env.onStuck) env.onStuck(op);
+            continue;
+          }
           await api.outDel(op.id, op.pix || null);
           sent++;
           if (env.onSent) env.onSent(op, out);

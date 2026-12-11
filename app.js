@@ -29,7 +29,9 @@
     logQ: '', logKind: '', view: 'inventory', viewSet: false
   };
   const T = { id: null, kind: 'issue', last: null };   // open issue / receive dialog; last: who, where and what the last issue said
-  const CT = { section: '', vals: new Map() };         // a yard count: what was typed and not saved yet, by material
+  // A yard count: what was typed and not saved yet, by material. was: what the record held when each count was
+  // typed. again: materials the server left alone because they moved after that, which are counted again.
+  const CT = { section: '', vals: new Map(), was: new Map(), again: new Set() };
   const E = { id: null, moveFrom: null, clashId: null, label: null, codeOnly: false, made: false };   // open add / edit dialog (null id = add)
   const Q = { mode: 'lookup', run: 0, code: '', confirmId: null };      // scan dialog
   const CARDS = window.matchMedia('(max-width: 1179px)');
@@ -391,6 +393,8 @@
     'Count: no section': 'Contar: sin sección', 'On record: {0} {1}': 'En registro: {0} {1}', 'Enter a count of zero or more.': 'Escribe un conteo de cero o más.',
     'Type at least one count.': 'Escribe al menos un conteo.', 'Count saved.': 'Conteo guardado.', 'Yard count': 'Conteo del patio',
     'Yard count: {0} material': 'Conteo del patio: {0} material', 'Yard count: {0} materials': 'Conteo del patio: {0} materiales',
+    '{0} moved since it was counted. Count it again.': '{0} se movió después de contarlo. Cuéntalo de nuevo.',
+    '{0} materials moved since they were counted. Count them again.': '{0} materiales se movieron después de contarlos. Cuéntalos de nuevo.',
     'Usage by cost code': 'Uso por código de costo', 'Nothing was issued in those dates.': 'No se entregó nada en esas fechas.', 'A list holds 400 names.': 'Una lista admite 400 nombres.'
   };
   for (const k of Object.keys(ES_LISTS)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_LISTS[k];
@@ -579,6 +583,11 @@
     if (code === 'short') return trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info && e.info.on), tr((e.info && e.info.unit) || ''));
     if (code === 'duplicate') return 'This was already asked for.';
     if (code === 'lost') return 'The picture is no longer on this phone.';
+    if (code === 'moved') {
+      const s = (e.info && Array.isArray(e.info.skipped) && e.info.skipped) || [];
+      return s.length === 1 ? trf('{0} moved since it was counted. Count it again.', (s[0] && s[0].name) || tr('The material'))
+        : trf('{0} materials moved since they were counted. Count them again.', fmt(s.length));
+    }
     return 'Could not reach the inventory. Check the connection and try again.';
   }
 
@@ -610,6 +619,10 @@
   // The server checks the session and decides what this person may see and do; hiding a button here is only for tidiness.
   const CFG = window.MM_CONFIG || {};
   const TOKEN_KEY = 'mm-session', ME_KEY = 'mm-me';
+  // A random key of this phone's own. The server keeps wrong passwords from a phone a person has signed in on apart
+  // from everyone else's, so a stranger guessing at a username cannot lock that person out of their own phone. It
+  // opens nothing by itself and stays through sign-out. DEVICE_FOR: who this phone was last made known for.
+  const DEVICE_KEY = 'mm-device', DEVICE_FOR = 'mm-device-for';
   const POLL_MS = 12000;
 
   let renderQueued = false;
@@ -683,6 +696,18 @@
     try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (e) { /* lasts for this visit only */ }
   }
   function kept(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
+  let deviceMade = '';
+  function deviceKey() {
+    let k = kept(DEVICE_KEY);
+    if (!/^[A-Za-z0-9-]{32,200}$/.test(k)) { k = deviceMade || (deviceMade = uuid() + uuid()); keep(DEVICE_KEY, k); }
+    return k;
+  }
+  // A phone that was already signed in is made known to the server once, so it counts as this person's own.
+  function knowDevice() {
+    if (!S.token || !S.me || kept(DEVICE_FOR) === S.me.id) return;
+    const mine = S.token, uid = S.me.id;
+    rpc('mm_device', { p_token: mine, p_device: deviceKey() }).then(() => { if (S.token === mine) keep(DEVICE_FOR, uid); }).catch(() => { /* asked again the next time the app opens */ });
+  }
 
   /* ---------- data: kept on the phone, and changes waiting to be sent ---------- */
 
@@ -730,7 +755,7 @@
     mm_count(V, a, o) {
       for (const l of (a.p_data && a.p_data.lines) || []) {
         const it = V.items.get(l.id), c = num(l.count);
-        if (!it) continue;
+        if (!it || (o.skip && o.skip.indexOf(l.id) >= 0)) continue;      // the server left that one alone: it had moved
         const raw = round4(num(it.received) - num(it.used)), diff = round4(c - raw), seen = round4(c - Math.max(raw, 0));
         if (!diff) continue;
         V.items.set(it.id, Object.assign({}, it, diff > 0 ? { received: round4(num(it.received) + diff) } : { used: round4(num(it.used) - diff) }));
@@ -811,7 +836,9 @@
       if (cur) { V.deliveries.set(a.p_id, Object.assign({}, cur, head)); return; }      // already counted: only its heading changes
       const lines = [];
       for (const x of d.lines || []) {
-        const q = num(x.qty), r = x.requestId ? V.requests.get(String(x.requestId)) : null;
+        // only a request that is on order is received against: anything else counts as a line of its own, as on the server
+        const q = num(x.qty), r0 = x.requestId ? V.requests.get(String(x.requestId)) : null, r = r0 && r0.status === 'ordered' ? r0 : null;
+        if (!r && !x.name) continue;
         const kind = r ? r.kind : x.kind === 'equipment' ? 'equipment' : 'material', name = r ? r.name : x.name || '';
         const unit = x.unit || (r ? r.unit : '') || '';
         let item = x.itemId || (r ? r.itemId : '') || '';
@@ -826,8 +853,8 @@
           item = '';
         }
         if (r) {
-          const got = round4(num(r.got) + q), live = r.status === 'open' || r.status === 'ordered';
-          V.requests.set(r.id, Object.assign({}, r, { got: got, itemId: item || r.itemId, status: live && (got >= num(r.qty) || x.done) ? 'received' : r.status,
+          const got = round4(num(r.got) + q);
+          V.requests.set(r.id, Object.assign({}, r, { got: got, itemId: item || r.itemId, status: got >= num(r.qty) || x.done ? 'received' : r.status,
             po: r.po || d.po || '', statusBy: by, statusAt: o.at, wait: o.state !== 'sent' }));
         }
         lines.push({ requestId: r ? r.id : '', itemId: item, kind: kind, name: name, qty: q, unit: unit });
@@ -962,7 +989,10 @@
   // The server took it. It stays laid over BASE until a load brings it back from the server.
   function opSent(id, out) {
     const op = opGone(id);
-    if (op && PATCH[op.fn]) OUT.sent.push(Object.assign({}, op, { state: 'sent', rev: num(out && out.rev) }));
+    if (op && PATCH[op.fn]) {
+      OUT.sent.push(Object.assign({}, op, { state: 'sent', rev: num(out && out.rev),
+        skip: out && Array.isArray(out.skipped) ? out.skipped.map(s => s && s.id) : null }));
+    }
   }
   // Asks the server to make one change. Only the database turning it down counts as "no": anything else (no
   // signal, a timeout, a network that answers with its own page) is "no service", and the change waits.
@@ -1076,8 +1106,9 @@
           onStuck: op => {
             if (S.token !== mine) return;
             const cur = OUT.ops.find(o => o.id === op.id);
-            if (cur) { cur.state = 'stuck'; cur.why = op.why; cur.info = op.info; }
+            if (cur) { cur.state = 'stuck'; cur.why = op.why; cur.info = op.info; cur.args = op.args; cur.label = op.label; }
             rebuild(); schedule();
+            if (op.why === 'moved') syncNow();      // the rest of that count was taken: load it
           }
         });
       } catch (e) { /* the phone's storage was busy: the timer tries again */ }
@@ -1616,6 +1647,7 @@
     $('#site-label').hidden = !label;
     $('#banner').textContent = tr(S.banner);
     $('#banner').hidden = !S.banner;
+    countLive();
     const as = viewAs();
     $('#as-bar').hidden = !as;
     $('#as-text').textContent = as ? trf('Viewing as {0}', tr(ROLES[as] || as)) : '';
@@ -1811,20 +1843,34 @@
       .sort((a, b) => collator.compare(a.name || '', b.name || ''));
   }
   function countBtn() { $('#count-save').textContent = CT.vals.size ? trf('Save count ({0})', fmt(CT.vals.size)) : tr('Save count'); }
-  function openCount() {
-    if (!S.canWrite || !S.section) return;
-    if (CT.section !== S.section) { CT.section = S.section; CT.vals = new Map(); }
-    for (const id of Array.from(CT.vals.keys())) if (!S.items.has(id)) CT.vals.delete(id);
-    $('#count-heading').textContent = CT.section === '__none' ? tr('Count: no section') : trf('Count section {0}', CT.section);
-    $('#count-rows').replaceChildren(...countItems().map(it => el('div', { class: 'ct-row', role: 'listitem' }, [
+  function countRecText(it) { return trf('On record: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim(); }
+  function countRows() {
+    const list = countItems().filter(it => !CT.again.size || CT.again.has(it.id));
+    $('#count-rows').replaceChildren(...list.map(it => el('div', { class: 'ct-row', role: 'listitem' }, [
       el('div', { class: 'req-main' }, [
         el('strong', { text: it.name || 'Unnamed material' }),
-        el('span', null, trf('On record: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim())
+        el('span', { 'data-rec': it.id }, countRecText(it))
       ]),
       el('input', { type: 'number', class: 'num rv-qty ct-qty', inputmode: 'decimal', min: '0', step: 'any', value: CT.vals.has(it.id) ? CT.vals.get(it.id) : '', 'data-id': it.id, 'aria-label': 'Counted' }),
       el('span', { class: 'unit', text: it.unit || '' })
     ])));
     countBtn();
+  }
+  // While a count is open, each line shows what the record holds now.
+  function countLive() {
+    if (!$('#dlg-count').open) return;
+    for (const n of $('#count-rows').querySelectorAll('[data-rec]')) {
+      const it = S.items.get(n.dataset.rec), t = it ? countRecText(it) : '';
+      if (it && n.textContent !== t) n.textContent = t;
+    }
+  }
+  function openCount() {
+    if (!S.canWrite || !S.section) return;
+    if (CT.section !== S.section) { CT.section = S.section; CT.vals = new Map(); CT.was = new Map(); }
+    CT.again = new Set();
+    for (const id of Array.from(CT.vals.keys())) if (!S.items.has(id)) { CT.vals.delete(id); CT.was.delete(id); }
+    $('#count-heading').textContent = CT.section === '__none' ? tr('Count: no section') : trf('Count section {0}', CT.section);
+    countRows();
     showErr($('#count-err'), '');
     busy($('#count-form'), false);
     openDialog($('#dlg-count'));
@@ -1834,7 +1880,12 @@
   $('#count-rows').addEventListener('input', ev => {
     const b = ev.target.closest('.ct-qty');
     if (!b) return;
-    if (b.value.trim() === '') CT.vals.delete(b.dataset.id); else CT.vals.set(b.dataset.id, b.value);
+    const id = b.dataset.id, it = S.items.get(id);
+    if (b.value.trim() === '') { CT.vals.delete(id); CT.was.delete(id); }
+    else {
+      CT.vals.set(id, b.value);
+      if (it) CT.was.set(id, round4(num(it.received) - num(it.used)));      // what the record held as this was counted
+    }
     countBtn();
   });
   // Enter goes on to the next material. It does not save the count.
@@ -1855,14 +1906,25 @@
         if (box) box.focus();
         return;
       }
-      if (S.items.has(id)) lines.push({ id: id, count: c });
+      const it = S.items.get(id);
+      if (it) lines.push({ id: id, count: c, was: CT.was.has(id) ? CT.was.get(id) : round4(num(it.received) - num(it.used)) });
     }
     if (!lines.length) { showErr(err, 'Type at least one count.'); return; }
     showErr(err, '');
     busy(form, true);
     try {
       const out = await send('mm_count', { p_data: { lines: lines } }, [lines.length === 1 ? 'Yard count: {0} material' : 'Yard count: {0} materials', String(lines.length)]);
-      CT.vals = new Map();
+      CT.vals = new Map(); CT.was = new Map();
+      const again = (Array.isArray(out.skipped) ? out.skipped : []).filter(s => s && S.items.has(s.id));
+      if (again.length) {
+        // Something was issued or received after these were counted. They were left alone, and stay here to be counted again.
+        CT.again = new Set(again.map(s => s.id));
+        countRows();
+        showErr(err, explain({ code: 'moved', info: { skipped: again } }));
+        const first = $('#count-rows').querySelector('.ct-qty');
+        if (first) first.focus();
+        return;
+      }
       closeDialog($('#dlg-count'));
       toast('Count saved.', out.queued);
     } catch (e) {
@@ -2284,7 +2346,7 @@
   });
   $('#btn-area').addEventListener('click', openAreaLabel);
   $('#ar-name').addEventListener('input', renderAreaLabel);
-  $('#area-form').addEventListener('submit', ev => {
+  $('#arl-form').addEventListener('submit', ev => {
     ev.preventDefault();
     if (!AR.label || !S.downloads) return;
     const base = up($('#ar-name').value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'section';
@@ -3388,7 +3450,7 @@
     try { if (S.token && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* the phone decides */ }
   }
   function signedOut(msg) {
-    S.token = ''; keep(TOKEN_KEY, ''); keep(ME_KEY, '');
+    S.token = ''; keep(TOKEN_KEY, ''); keep(ME_KEY, ''); keep(DEVICE_FOR, '');
     S.me = null; S.db = null; S.canWrite = false; S.viewSet = false;
     S.names = {};
     // What the server sent is wiped from the phone. Changes still waiting to be sent stay, and go out when this person signs in again.
@@ -3410,7 +3472,7 @@
     delete $('#site-input').dataset.sig;
     delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
-    T.last = null; CT.section = ''; CT.vals = new Map();
+    T.last = null; CT.section = ''; CT.vals = new Map(); CT.was = new Map(); CT.again = new Set();
     for (const id of ['#txn-area', '#txn-cost', '#fl-area', '#fl-cost', '#area-list', '#cost-list', '#count-rows']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
     for (const id of ['#it-unit', '#rq-unit', '#ln-unit', '#ls-unit', '#rv-unit']) unitReset($(id), '', '');     // a unit of the last person's own does not stay in the box
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
@@ -3436,7 +3498,7 @@
       poll();
       schedule();
       await syncNow();
-      if (S.token) return;
+      if (S.token) { knowDevice(); return; }
       // The saved sign-in was turned down. If the database has no accounts at all, this is a first-time setup.
       try {
         const st = await rpc('mm_status', {});
@@ -3467,8 +3529,9 @@
     try {
       const out = setup
         ? await rpc('mm_setup', { p_username: user, p_name: name, p_password: pass })
-        : await rpc('mm_login', { p_username: user, p_password: pass });
+        : await rpc('mm_login', { p_username: user, p_password: pass, p_device: deviceKey() });
       signedIn(out.token, out.me);
+      if (setup) knowDevice(); else keep(DEVICE_FOR, out.me.id);      // signing in made this phone known
     } catch (e) {
       if (e.code === 'setup_done') showGate('signin', explain(e));
       else { GATE.msg = explain(e); showErr(err, GATE.msg); if (e.code === 'bad_login' || e.code === 'locked') $('#gate-pass').value = ''; }
@@ -5138,7 +5201,8 @@
       const q = parseQty(v), r = S.requests.get(id);
       if (!r) continue;
       if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', r.name || '')); return; }
-      lines.push({ requestId: Number(id), qty: q });
+      // its name goes along, so what came is still counted if the line is cut or filled before this is sent
+      lines.push({ requestId: Number(id), qty: q, kind: r.kind === 'equipment' ? 'equipment' : 'material', name: r.name || '', unit: r.unit || '', itemId: r.itemId || '' });
     }
     for (const x of RV.extra) lines.push({ kind: x.kind, name: x.name, qty: x.qty, unit: x.unit, itemId: x.itemId, newItemId: x.newItemId, type: x.type });
     if (!lines.length && !RV.pics.length) { showErr(err, 'Add a picture or tick what came.'); return; }
@@ -5352,10 +5416,11 @@
           el('button', { type: 'button', class: 'btn', 'data-out': 'drop-no', 'data-id': o.id, text: 'Keep it' })
         ]));
       } else if (stuck) {
+        // a count that moved is counted again: sending the old one again would be left alone the same way
         row.append(el('div', { class: 'req-act' }, [
-          el('button', { type: 'button', class: 'btn small issue', 'data-out': 'retry', 'data-id': o.id, text: 'Try again' }),
+          o.why === 'moved' ? null : el('button', { type: 'button', class: 'btn small issue', 'data-out': 'retry', 'data-id': o.id, text: 'Try again' }),
           el('button', { type: 'button', class: 'btn small quiet', 'data-out': 'drop', 'data-id': o.id, text: 'Throw away' })
-        ]));
+        ].filter(Boolean)));
       }
       return row;
     });
