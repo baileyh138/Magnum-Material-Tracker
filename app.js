@@ -28,7 +28,8 @@
     q: '', type: '', section: '', status: 'all', noCode: false, sort: 'name', dir: 1,
     logQ: '', logKind: '', view: 'inventory', viewSet: false
   };
-  const T = { id: null, kind: 'issue' };   // open issue / receive dialog
+  const T = { id: null, kind: 'issue', last: null };   // open issue / receive dialog; last: who, where and what the last issue said
+  const CT = { section: '', vals: new Map() };         // a yard count: what was typed and not saved yet, by material
   const E = { id: null, moveFrom: null, clashId: null, label: null, codeOnly: false, made: false };   // open add / edit dialog (null id = add)
   const Q = { mode: 'lookup', run: 0, code: '', confirmId: null };      // scan dialog
   const CARDS = window.matchMedia('(max-width: 1179px)');
@@ -353,8 +354,6 @@
     'Send anyway': 'Enviar de todos modos', 'Unit': 'Unidad', 'Close': 'Cerrar', 'Type': 'Tipo',
     'A list holds 200 lines. Send this one and start another.': 'Una lista admite 200 líneas. Envía esta y empieza otra.',
     'Add at least one line.': 'Agrega al menos una línea.', 'List sent.': 'Lista enviada.', 'List saved.': 'Lista guardada.',
-    '{0} line is already requested or ordered. Take it off, or send anyway.': '{0} línea ya está solicitada o pedida. Quítala o envía de todos modos.',
-    '{0} lines are already requested or ordered. Take them off, or send anyway.': '{0} líneas ya están solicitadas o pedidas. Quítalas o envía de todos modos.',
     'Name the material you need.': 'Escribe el material que necesitas.', 'Name the equipment you need.': 'Escribe el equipo que necesitas.',
     'Pick the date you need it by.': 'Elige la fecha en que lo necesitas.',
     'Marked ordered.': 'Marcado como pedido.', 'Marked received.': 'Marcado como recibido.', 'Back to not ordered.': 'De vuelta a sin pedir.',
@@ -383,7 +382,14 @@
     'Receive deliveries': 'Recibir entregas', 'By day': 'Por día', 'By vendor': 'Por proveedor', 'By PO': 'Por OC', 'No vendor': 'Sin proveedor',
     'No PO': 'Sin OC', '{0} delivery': '{0} entrega', '{0} deliveries': '{0} entregas', 'Section QR': 'QR de sección', 'Notes': 'Notas', 'Put material here': 'Poner material aquí', 'Put in section {0}': 'Poner en la sección {0}',
     'Put {0} in section {1}': 'Poner {0} en la sección {1}', '{0} is in section {1}.': '{0} está en la sección {1}.', 'The material': 'El material',
-    'Section QR code': 'Código QR de sección', 'QR label': 'Etiqueta QR', 'See the look-ahead': 'Ver el programa', 'Change the look-ahead': 'Cambiar el programa', 'My lists': 'Mis listas'
+    'Section QR code': 'Código QR de sección', 'QR label': 'Etiqueta QR', 'See the look-ahead': 'Ver el programa', 'Change the look-ahead': 'Cambiar el programa', 'My lists': 'Mis listas',
+    'Building or area': 'Edificio o área', 'Cost code': 'Código de costo', 'Buildings and areas': 'Edificios y áreas', 'Cost codes': 'Códigos de costo',
+    'Enter who took it.': 'Escribe quién se lo llevó.', 'Pick the building or area.': 'Elige el edificio o área.', 'Pick the cost code.': 'Elige el código de costo.',
+    'Count': 'Contar', 'Counted': 'Contado', 'Save count': 'Guardar conteo', 'Save count ({0})': 'Guardar conteo ({0})', 'Count section {0}': 'Contar sección {0}',
+    'Count: no section': 'Contar: sin sección', 'On record: {0} {1}': 'En registro: {0} {1}', 'Enter a count of zero or more.': 'Escribe un conteo de cero o más.',
+    'Type at least one count.': 'Escribe al menos un conteo.', 'Count saved.': 'Conteo guardado.', 'Yard count': 'Conteo del patio',
+    'Yard count: {0} material': 'Conteo del patio: {0} material', 'Yard count: {0} materials': 'Conteo del patio: {0} materiales',
+    'Usage by cost code': 'Uso por código de costo', 'Nothing was issued in those dates.': 'No se entregó nada en esas fechas.', 'A list holds 400 names.': 'Una lista admite 400 nombres.'
   };
   for (const k of Object.keys(ES_LISTS)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_LISTS[k];
 
@@ -715,7 +721,22 @@
       if (!it) return;
       V.items.set(it.id, Object.assign({}, it, a.p_kind === 'issue' ? { used: round4(num(it.used) + q) } : { received: round4(num(it.received) + q) }));
       V.log.push({ id: 'p:' + o.id, itemId: it.id, itemName: it.name, unit: it.unit, kind: a.p_kind, qty: q, date: a.p_day || isoOf(o.at),
-        who: a.p_who || '', ref: a.p_ref || '', note: a.p_note || '', at: o.at, by: o.uid, byName: S.me ? S.me.name : '', wait: o.state !== 'sent' });
+        who: a.p_who || '', ref: a.p_ref || '', note: a.p_note || '', area: a.p_kind === 'issue' ? a.p_area || '' : '', cost: a.p_kind === 'issue' ? a.p_cost || '' : '',
+        at: o.at, by: o.uid, byName: S.me ? S.me.name : '', wait: o.state !== 'sent' });
+    },
+    // A yard count: a shortage is counted as used and a surplus as received, as the server does it.
+    mm_count(V, a, o) {
+      for (const l of (a.p_data && a.p_data.lines) || []) {
+        const it = V.items.get(l.id), c = num(l.count);
+        if (!it) continue;
+        const raw = round4(num(it.received) - num(it.used)), diff = round4(c - raw), seen = round4(c - Math.max(raw, 0));
+        if (!diff) continue;
+        V.items.set(it.id, Object.assign({}, it, diff > 0 ? { received: round4(num(it.received) + diff) } : { used: round4(num(it.used) - diff) }));
+        if (seen) {
+          V.log.push({ id: 'p:' + o.id + ':' + it.id, itemId: it.id, itemName: it.name, unit: it.unit, kind: 'adjust', qty: seen, date: isoOf(o.at),
+            who: '', ref: '', note: 'Yard count', at: o.at, by: o.uid, byName: S.me ? S.me.name : '', wait: o.state !== 'sent' });
+        }
+      }
     },
     mm_undo(V, a) {
       const id = String(a.p_log), i = V.log.findIndex(e => e.id === id);
@@ -1206,7 +1227,7 @@
     if (kind === 'issue' && qty > avail(it)) throw userErr(trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(avail(it)), tr(it.unit || '')));
     let out;
     try {
-      out = await send('mm_post', { p_item: id, p_kind: kind, p_qty: qty, p_day: extra.date || null, p_who: extra.who || '', p_ref: extra.ref || '', p_note: extra.note || '' },
+      out = await send('mm_post', { p_item: id, p_kind: kind, p_qty: qty, p_day: extra.date || null, p_who: extra.who || '', p_ref: extra.ref || '', p_note: extra.note || '', p_area: extra.area || '', p_cost: extra.cost || '' },
         [kind === 'issue' ? 'Issue {0} {1} of {2}' : 'Receive {0} {1} of {2}', fmt(qty), it.unit || '', it.name || '']);
     } catch (e) {
       if (e.code === 'short') throw userErr(trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info.on), tr(e.info.unit || '')));
@@ -1277,16 +1298,12 @@
 
   /* ---------- render: inventory ---------- */
 
-  function matchesExceptStatus(it, words) {
+  function matchesExceptStatus(it) {
     if (S.type === '__none') { if ((it.type || '') !== '') return false; }
     else if (S.type && (it.type || '') !== S.type) return false;
     if (S.section === '__none') { if ((it.section || '') !== '') return false; }
     else if (S.section && (it.section || '') !== S.section) return false;
     if (S.noCode && it.code) return false;
-    if (words.length) {
-      const hay = ((it.name || '') + ' ' + (it.type || '') + ' ' + (it.section || '') + ' ' + (it.code || '')).toLowerCase();
-      for (const w of words) if (!hay.includes(w)) return false;
-    }
     return true;
   }
   function sortItems(arr) {
@@ -1310,6 +1327,18 @@
     return arr;
   }
 
+  // The rows on the screen, by material. A row is built again only when what it shows has changed, and a long list is
+  // built a part at a time as its end comes near, so the page does not stutter while it is scrolled.
+  const ROW_STEP = 'IntersectionObserver' in window ? 60 : Infinity;
+  const ROWS = { made: new Map(), cap: ROW_STEP, key: '', watch: null };
+  if (ROW_STEP !== Infinity) {
+    ROWS.watch = new IntersectionObserver(es => {
+      if (es.some(e => e.isIntersecting)) { ROWS.cap += ROW_STEP; schedule(); }
+    }, { rootMargin: '1200px 0px' });
+  }
+  function rowSig(it) {
+    return [LANG, S.canWrite ? 1 : 0, can('req_make') ? 1 : 0, S.narrow ? 1 : 0, it.name, it.type, it.section, it.unit, it.received, it.used, it.min, it.code ? 1 : 0].join('\u0001');
+  }
   function rowEl(it) {
     const a = avail(it), p = pct(it), st = statusOf(it);
     const row = el('div', { class: 'row', role: 'listitem', 'data-status': st });
@@ -1370,7 +1399,7 @@
     'OILS & FLUIDS', 'SAFETY', 'CON-SUPPLIES'];
   function renderInventory() {
     const all = Array.from(S.items.values());
-    const words = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found = seekItems(all, S.q);      // null when nothing is typed
 
     // the type and section filters hold what the data holds
     const types = new Map(), sections = new Set(), units = new Set();
@@ -1396,20 +1425,42 @@
     fillSelect($('#f-section'), secOpts, S.section);
     S.section = $('#f-section').value;
     $('#btn-place').hidden = !(S.canWrite && S.section && S.section !== '__none');
+    $('#btn-count').hidden = !(S.canWrite && S.section);
     fillDatalist($('#type-list'), TYPES.concat(typeNames.filter(t => TYPES.indexOf(t) < 0)));
     fillDatalist($('#unit-list'), Array.from(units).sort(collator.compare));
     fillDatalist($('#section-list'), sectionNames);
 
     // counts per status over everything but the status filter
-    const base = all.filter(it => matchesExceptStatus(it, words));
+    const base = all.filter(it => matchesExceptStatus(it) && (!found || found.has(it.id)));
     const counts = { all: base.length, ok: 0, low: 0, out: 0 };
     for (const it of base) counts[statusOf(it)]++;
     for (const k of ['all', 'ok', 'low', 'out']) $('#n-' + k).textContent = fmt(counts[k]);
     for (const t of document.querySelectorAll('.tile')) t.setAttribute('aria-pressed', String(t.dataset.k === S.status));
 
     const shown = sortItems(S.status === 'all' ? base.slice() : base.filter(it => statusOf(it) === S.status));
+    if (found) shown.sort((a, b) => found.get(b.id) - found.get(a.id));      // the best fit first, the chosen order among equals
     $('#rows').parentNode.classList.toggle('act3', S.canWrite && can('req_make'));     // three buttons to a material
-    $('#rows').replaceChildren(...shown.map(rowEl));
+    // A new search, filter or order starts the list from its first part again.
+    const listKey = [S.q, S.type, S.section, S.status, S.noCode, S.sort, S.dir].join('\u0001');
+    if (ROWS.key !== listKey) { ROWS.key = listKey; ROWS.cap = ROW_STEP; }
+    const box = $('#rows'), keep = new Set();
+    let at = box.firstChild;
+    for (const it of shown.slice(0, ROWS.cap)) {
+      const sig = rowSig(it), old = ROWS.made.get(it.id);
+      let m = old;
+      if (!m || m.sig !== sig) {
+        m = { sig: sig, node: rowEl(it) };
+        ROWS.made.set(it.id, m);
+        if (old && old.node.parentNode === box) { if (at === old.node) at = m.node; old.node.replaceWith(m.node); }
+      }
+      keep.add(it.id);
+      if (m.node === at) at = at.nextSibling; else box.insertBefore(m.node, at);
+    }
+    while (at) { const next = at.nextSibling; at.remove(); at = next; }
+    for (const id of Array.from(ROWS.made.keys())) if (!keep.has(id)) ROWS.made.delete(id);
+    const more = $('#rows-more');
+    more.hidden = shown.length <= ROWS.cap;
+    if (ROWS.watch && !more.hidden) { ROWS.watch.unobserve(more); ROWS.watch.observe(more); }      // asks again whether the end is in sight
 
     for (const b of document.querySelectorAll('#lhead button')) {
       if (b.dataset.sort === S.sort) b.setAttribute('aria-sort', S.dir === 1 ? 'ascending' : 'descending');
@@ -1458,6 +1509,8 @@
   function logDetail(e) {
     const parts = [];
     if (e.who) parts.push(e.kind === 'receive' ? trf('From {0}', e.who) : e.kind === 'issue' ? trf('To {0}', e.who) : e.who);
+    if (e.area) parts.push(e.area);
+    if (e.cost) parts.push(e.cost);
     if (e.ref) parts.push('Ticket ' + e.ref);
     if (e.note) parts.push(tr(e.note));
     return parts.join(' · ');
@@ -1493,7 +1546,7 @@
     const shown = S.log.filter(e => {
       if (S.logKind && e.kind !== S.logKind) return false;
       if (words.length) {
-        const hay = ((e.itemName || '') + ' ' + (e.who || '') + ' ' + (e.ref || '') + ' ' + (e.note || '')).toLowerCase();
+        const hay = ((e.itemName || '') + ' ' + (e.who || '') + ' ' + (e.ref || '') + ' ' + (e.note || '') + ' ' + (e.area || '') + ' ' + (e.cost || '')).toLowerCase();
         for (const w of words) if (!hay.includes(w)) return false;
       }
       return true;
@@ -1622,6 +1675,7 @@
   function wipeView(v) {
     if (!VIEW_BOXES[v]) return;
     for (const box of document.querySelectorAll(VIEW_BOXES[v])) if (box.firstChild) { box.replaceChildren(); delete box.dataset.sig; }
+    if (v === 'inventory') { ROWS.made.clear(); ROWS.key = ''; }      // the rows kept for reuse go with the page
   }
   function setView(v, push) {
     S.view = VIEWS.indexOf(v) >= 0 && (!S.me || canView(v)) ? v : homeView();
@@ -1658,7 +1712,16 @@
     $('#txn-save').textContent = tr(issue ? 'Issue' : 'Receive');
     $('#txn-qty').value = '';
     $('#txn-date').value = today();
-    $('#txn-who').value = '';
+    // An issue says who took it, where it goes and what it is charged to. The last two are picked from the lists an
+    // admin keeps; a list with nothing in it is not asked for. Handing several things to the same crew, the next issue
+    // starts with what the last one said.
+    const areas = issue ? siteList('areas') : [], costs = issue ? siteList('costs') : [];
+    const again = issue && T.last && Date.now() - T.last.at < 10 * 60000 ? T.last : null;
+    $('#txn-area-wrap').hidden = !areas.length;
+    $('#txn-cost-wrap').hidden = !costs.length;
+    fillSelect($('#txn-area'), [['', '']].concat(areas.map(a => [a, a])), again && areas.indexOf(again.area) >= 0 ? again.area : '');
+    fillSelect($('#txn-cost'), [['', '']].concat(costs.map(a => [a, a])), again && costs.indexOf(again.cost) >= 0 ? again.cost : '');
+    $('#txn-who').value = again ? again.who : '';
     $('#txn-ref').value = '';
     $('#txn-note').value = '';
     showErr($('#txn-err'), '');
@@ -1684,14 +1747,91 @@
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#txn-qty').focus(); return; }
     const date = $('#txn-date').value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showErr(err, 'Pick the date this happened.'); $('#txn-date').focus(); return; }
+    const issue = T.kind === 'issue', who = clean($('#txn-who').value);
+    const area = issue && !$('#txn-area-wrap').hidden ? $('#txn-area').value : '', cost = issue && !$('#txn-cost-wrap').hidden ? $('#txn-cost').value : '';
+    if (issue && !who) { showErr(err, 'Enter who took it.'); $('#txn-who').focus(); return; }
+    if (issue && !$('#txn-area-wrap').hidden && !area) { showErr(err, 'Pick the building or area.'); $('#txn-area').focus(); return; }
+    if (issue && !$('#txn-cost-wrap').hidden && !cost) { showErr(err, 'Pick the cost code.'); $('#txn-cost').focus(); return; }
     showErr(err, '');
     busy(form, true);
     try {
       const it = await postTxn(T.id, T.kind, qty, {
-        date: date, who: clean($('#txn-who').value), ref: clean($('#txn-ref').value), note: clean($('#txn-note').value)
+        date: date, who: who, ref: clean($('#txn-ref').value), note: clean($('#txn-note').value), area: area, cost: cost
       });
+      if (issue) T.last = { who: who, area: area, cost: cost, at: Date.now() };
       closeDialog($('#dlg-txn'));
       toast(trf(T.kind === 'issue' ? 'Issued {0} {1} of {2}.' : 'Received {0} {1} of {2}.', fmt(qty), tr(it.unit || ''), it.name || 'material'), it.queued);
+    } catch (e) {
+      showErr(err, explain(e));
+    } finally {
+      busy(form, false);
+    }
+  });
+
+  // The buildings or areas ('areas') and the cost codes ('costs') an issue picks from. Sent only to people who issue or read the activity.
+  function siteList(k) { return S.site && Array.isArray(S.site[k]) ? S.site[k].filter(x => typeof x === 'string' && x) : []; }
+
+  /* ---------- yard count: what is really on the shelf, a section at a time ---------- */
+
+  function countItems() {
+    return Array.from(S.items.values()).filter(it => CT.section === '__none' ? !it.section : it.section === CT.section)
+      .sort((a, b) => collator.compare(a.name || '', b.name || ''));
+  }
+  function countBtn() { $('#count-save').textContent = CT.vals.size ? trf('Save count ({0})', fmt(CT.vals.size)) : tr('Save count'); }
+  function openCount() {
+    if (!S.canWrite || !S.section) return;
+    if (CT.section !== S.section) { CT.section = S.section; CT.vals = new Map(); }
+    for (const id of Array.from(CT.vals.keys())) if (!S.items.has(id)) CT.vals.delete(id);
+    $('#count-heading').textContent = CT.section === '__none' ? tr('Count: no section') : trf('Count section {0}', CT.section);
+    $('#count-rows').replaceChildren(...countItems().map(it => el('div', { class: 'ct-row', role: 'listitem' }, [
+      el('div', { class: 'req-main' }, [
+        el('strong', { text: it.name || 'Unnamed material' }),
+        el('span', null, trf('On record: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim())
+      ]),
+      el('input', { type: 'number', class: 'num rv-qty ct-qty', inputmode: 'decimal', min: '0', step: 'any', value: CT.vals.has(it.id) ? CT.vals.get(it.id) : '', 'data-id': it.id, 'aria-label': 'Counted' }),
+      el('span', { class: 'unit', text: it.unit || '' })
+    ])));
+    countBtn();
+    showErr($('#count-err'), '');
+    busy($('#count-form'), false);
+    openDialog($('#dlg-count'));
+    $('#count-heading').focus();
+  }
+  $('#btn-count').addEventListener('click', openCount);
+  $('#count-rows').addEventListener('input', ev => {
+    const b = ev.target.closest('.ct-qty');
+    if (!b) return;
+    if (b.value.trim() === '') CT.vals.delete(b.dataset.id); else CT.vals.set(b.dataset.id, b.value);
+    countBtn();
+  });
+  // Enter goes on to the next material. It does not save the count.
+  $('#count-rows').addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || !ev.target.closest('.ct-qty')) return;
+    ev.preventDefault();
+    const all = Array.from($('#count-rows').querySelectorAll('.ct-qty')), next = all[all.indexOf(ev.target) + 1];
+    if (next) next.focus();
+  });
+  $('#count-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#count-err'), lines = [];
+    for (const [id, v] of CT.vals) {
+      const c = parseQty(v);
+      if (!(c >= 0)) {
+        showErr(err, 'Enter a count of zero or more.');
+        const box = Array.from($('#count-rows').querySelectorAll('.ct-qty')).find(b => b.dataset.id === id);
+        if (box) box.focus();
+        return;
+      }
+      if (S.items.has(id)) lines.push({ id: id, count: c });
+    }
+    if (!lines.length) { showErr(err, 'Type at least one count.'); return; }
+    showErr(err, '');
+    busy(form, true);
+    try {
+      const out = await send('mm_count', { p_data: { lines: lines } }, [lines.length === 1 ? 'Yard count: {0} material' : 'Yard count: {0} materials', String(lines.length)]);
+      CT.vals = new Map();
+      closeDialog($('#dlg-count'));
+      toast('Count saved.', out.queued);
     } catch (e) {
       showErr(err, explain(e));
     } finally {
@@ -2067,16 +2207,13 @@
   // Putting material that is already in the inventory into the section that is open. Only its section changes.
   const PL = { section: '' };
   function renderPlaceList() {
-    const words = $('#pl-q').value.trim().toLowerCase().split(/\s+/).filter(Boolean), here = up(PL.section);
+    const here = up(PL.section);
     let arr = Array.from(S.items.values()).filter(it => up(it.section) !== here);
-    if (words.length) {
-      arr = arr.filter(it => {
-        const hay = ((it.name || '') + ' ' + (it.type || '') + ' ' + (it.section || '')).toLowerCase();
-        return words.every(w => hay.includes(w));
-      });
-    }
+    const found = seekItems(arr, $('#pl-q').value);
+    if (found) arr = arr.filter(it => found.has(it.id));
     // what has no section yet comes first
     arr.sort((a, b) => (a.section ? 1 : 0) - (b.section ? 1 : 0) || collator.compare(a.name || '', b.name || ''));
+    if (found) arr.sort((a, b) => found.get(b.id) - found.get(a.id));
     const total = arr.length, shown = arr.slice(0, 12), box = $('#pl-list');
     box.replaceChildren(...shown.map(it => el('button', { type: 'button', class: 'pick-item', 'data-place': it.id }, [
       el('strong', { text: it.name || 'Unnamed material' }),
@@ -2168,16 +2305,12 @@
     scanShow('unknown');
   }
   function renderAssignList() {
-    const words = $('#assign-q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let arr = Array.from(S.items.values());
-    if (words.length) {
-      arr = arr.filter(it => {
-        const hay = ((it.name || '') + ' ' + (it.type || '') + ' ' + (it.section || '')).toLowerCase();
-        return words.every(w => hay.includes(w));
-      });
-    }
+    const found = seekItems(arr, $('#assign-q').value);
+    if (found) arr = arr.filter(it => found.has(it.id));
     // materials that still need a code come first
     arr.sort((a, b) => (a.code ? 1 : 0) - (b.code ? 1 : 0) || collator.compare(a.name || '', b.name || ''));
+    if (found) arr.sort((a, b) => found.get(b.id) - found.get(a.id));
     const total = arr.length, shown = arr.slice(0, 8);
     const box = $('#assign-list');
     box.replaceChildren(...shown.map(it => {
@@ -2934,11 +3067,11 @@
     exportBook(ev.currentTarget, fileName('Material Inventory'), inventoryBook);
   });
   $('#exp-activity').addEventListener('click', () => {
-    const rows = [['DATE', 'ACTIVITY', 'MATERIAL', 'QUANTITY', 'UNIT / PACKAGING', 'ISSUED TO / SUPPLIER', 'TICKET / PO', 'NOTE', 'LOGGED BY', 'LOGGED AT']];
+    const rows = [['DATE', 'ACTIVITY', 'MATERIAL', 'QUANTITY', 'UNIT / PACKAGING', 'ISSUED TO / SUPPLIER', 'BUILDING / AREA', 'COST CODE', 'TICKET / PO', 'NOTE', 'LOGGED BY', 'LOGGED AT']];
     for (const e of S.log) {
       const q = num(e.qty);
       const signed = e.kind === 'issue' || e.kind === 'remove' ? -Math.abs(q) : q;
-      rows.push([e.date || isoOf(e.at), (KIND[e.kind] || KIND.note).label, e.itemName || '', e.kind === 'note' ? '' : signed, e.unit || '', e.who || '', e.ref || '', e.note || '', e.byName || '', e.at ? new Date(e.at).toLocaleString('en-US') : '']);
+      rows.push([e.date || isoOf(e.at), (KIND[e.kind] || KIND.note).label, e.itemName || '', e.kind === 'note' ? '' : signed, e.unit || '', e.who || '', e.area || '', e.cost || '', e.ref || '', e.note || '', e.byName || '', e.at ? new Date(e.at).toLocaleString('en-US') : '']);
     }
     saveFile('material-activity-' + today() + '.csv', toCsv(rows));
   });
@@ -3223,6 +3356,8 @@
     delete $('#site-input').dataset.sig;
     delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
+    T.last = null; CT.section = ''; CT.vals = new Map();
+    for (const id of ['#txn-area', '#txn-cost', '#fl-area', '#fl-cost', '#area-list', '#cost-list', '#count-rows']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
     S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.planOpen.clear(); S.usersErr = '';
     S.actTab = 'log'; S.dvQ = ''; S.area = ''; S.dvOpen.clear();
@@ -3634,6 +3769,60 @@
     return hits.filter(h => h.m >= floor)
       .sort((a, b) => b.m - a.m || b.q - a.q || b.head - a.head || a.r.from - b.r.from || a.r.tokens.length - b.r.tokens.length || collator.compare(a.r.name, b.r.name))
       .slice(0, 40).map(h => h.r);
+  }
+
+  // What a yard material is found by: the words and sizes of its name as the name finder reads them, then its type and section.
+  const SEEK = new Map();
+  function flatWord(t) { return t.replace(/[^A-Z0-9]/g, ''); }
+  function seekRow(it) {
+    const key = (it.name || '') + '\n' + (it.type || '') + '\n' + (it.section || '') + '\n' + (it.code || '');
+    let h = SEEK.get(key);
+    if (!h) {
+      if (SEEK.size > 5000) SEEK.clear();
+      const row = findRow(it.name || '', '', 0);
+      h = { text: key.toLowerCase(), tokens: row.tokens, flat: row.tokens.map(flatWord), head: row.head, extra: nameTokens((it.type || '') + ' ' + (it.section || '')) };
+      SEEK.set(key, h);
+    }
+    return h;
+  }
+  // The yard materials that fit what was typed, each with how well it fits, or null when nothing was typed.
+  // A size is read with or without its marks: 114 and 1 1/4 both find 1-1/4". A size typed in full finds that size only,
+  // so 1 PVC does not bring up every 1-1/4" and 1-1/2" fitting, and 4/0 does not bring up schedule 40. The word still being
+  // typed may be the start of a word.
+  function seekItems(items, text) {
+    const raw = String(text || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!raw.length) return null;
+    const typed = nameTokens(text);
+    findRows();                                                               // the known words, for a slip of the finger
+    const open = /\s$/.test(String(text)) || !typed.length ? '' : typed[typed.length - 1];
+    const terms = [];
+    for (const t of new Set(typed)) {
+      const isNum = /^\d/.test(t);
+      terms.push({ t: t, flat: flatWord(t), num: isNum, bare: isNum && t === flatWord(t), alts: isNum ? [t] : nearWords(t), part: t === open || (!isNum && t.length >= 3) });
+    }
+    const out = new Map(), plain = new Map();
+    for (const it of items) {
+      const h = seekRow(it);
+      let score = 0, all = terms.length > 0;
+      for (const term of terms) {
+        let best = 0;
+        for (let i = 0; i < h.tokens.length && best < 4; i++) {
+          const n = h.tokens[i];
+          if (term.alts.indexOf(n) >= 0) best = 4;
+          else if (term.bare && h.flat[i] === term.flat) best = Math.max(best, 3);
+          else if (term.part && n.length > term.t.length && (n.startsWith(term.t) || (term.bare && h.flat[i].startsWith(term.flat)))) best = Math.max(best, 2);
+        }
+        if (!best) for (const n of h.extra) if (term.alts.indexOf(n) >= 0 || (term.part && n.startsWith(term.t))) { best = 1; break; }
+        if (!best) { all = false; break; }
+        score += best;
+        if (best === 4 && h.head && term.alts.indexOf(h.head) >= 0) score += 2;                                  // the word that says what the thing is
+        if (best >= 3 && term.num && (h.tokens[0] === term.t || (term.bare && h.flat[0] === term.flat))) score += 1;            // the size the name opens with
+      }
+      if (all) out.set(it.id, score);
+      else if (raw.every(w => h.text.includes(w))) plain.set(it.id, 0);
+    }
+    // Names that fit word for word come alone. Only when there are none does a match on the letters count: part of a word, a QR code.
+    return out.size ? out : plain;
   }
 
   /* The list under a material box. opts.which is passed to findNames, opts.on says whether the box offers names
@@ -4374,7 +4563,7 @@
   /* ---------- a material list: several lines, sent together ---------- */
 
   // The list being written. It is kept on the phone as it is typed, so closing the app does not lose it.
-  const LM = { id: '', lines: [], kind: 'material', again: false };
+  const LM = { id: '', lines: [], kind: 'material' };
   function draftKey() { return 'draft|' + (S.me ? S.me.id : ''); }
   function keepDraft() {
     if (!STORE || !S.me) return;
@@ -4395,11 +4584,7 @@
     closePickers();
     listStock();
   }
-  // "again" is set once the person has been told some lines are already asked for or on order: the next press sends.
-  function listAgain(on) {
-    LM.again = !!on;
-    $('#list-save').textContent = LM.again ? tr('Send anyway') : LM.lines.length ? trf('Send list ({0})', fmt(LM.lines.length)) : tr('Send list');
-  }
+  function listBtn() { $('#list-save').textContent = LM.lines.length ? trf('Send list ({0})', fmt(LM.lines.length)) : tr('Send list'); }
   function renderList() {
     $('#ls-lines').replaceChildren(...LM.lines.map((x, i) => {
       const it = x.kind === 'equipment' || !can('inv') ? null : (x.itemId && S.items.get(x.itemId)) || itemByName(x.name);
@@ -4415,7 +4600,7 @@
         el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' })
       ]);
     }));
-    listAgain(false);
+    listBtn();
   }
   function addListLine() {
     const err = $('#list-err');
@@ -4463,7 +4648,6 @@
     if (b) setListKind(b.dataset.kind);
   });
   $('#ls-name').addEventListener('input', () => {
-    if (LM.again) { listAgain(false); showErr($('#list-err'), ''); }
     if (LM.kind === 'equipment') return;
     const from = listStock() || catalogByName($('#ls-name').value);
     if (from && from.unit) $('#ls-unit').value = from.unit;
@@ -4478,7 +4662,6 @@
     if (!b) return;
     const x = LM.lines[Number(b.dataset.i)], q = parseQty(b.value);
     if (x && q > 0) { x.qty = q; keepDraft(); }
-    if (LM.again) { listAgain(false); showErr($('#list-err'), ''); }
   });
   $('#ls-lines').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.closest('.ls-qty')) ev.preventDefault(); });
   $('#ls-lines').addEventListener('click', ev => {
@@ -4500,15 +4683,7 @@
     if (!LM.lines.length) { showErr(err, 'Add at least one line.'); $('#ls-name').focus(); return; }
     if (LM.lines.some(x => !(num(x.qty) > 0))) { showErr(err, 'Enter a quantity greater than zero.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(needed)) { showErr(err, 'Pick the date you need it by.'); $('#ls-needed').focus(); return; }
-    // So the same thing is not ordered twice: the person is told what is already asked for or on order, as far as
-    // they can see, and takes it off or sends anyway.
-    const twice = LM.lines.filter(x => sameLive(x, null).length).length;
-    if (twice && !LM.again) {
-      listAgain(true);
-      showErr(err, trf(twice === 1 ? '{0} line is already requested or ordered. Take it off, or send anyway.'
-        : '{0} lines are already requested or ordered. Take them off, or send anyway.', fmt(twice)));
-      return;
-    }
+    // A line that is already asked for or on order still goes: it carries a note, and whoever orders decides about the double.
     showErr(err, '');
     busy(form, true);
     try {
@@ -4580,6 +4755,11 @@
     $('#fill-item').textContent = [r.name || '', trf('Requested by {0}', r.byName || ''), amount(r)].join(' · ');
     $('#fill-have').textContent = trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim();
     $('#fl-qty').value = String(Math.min(num(r.qty), avail(it)));
+    const areas = siteList('areas'), costs = siteList('costs');
+    $('#fl-area-wrap').hidden = !areas.length;
+    $('#fl-cost-wrap').hidden = !costs.length;
+    fillSelect($('#fl-area'), [['', '']].concat(areas.map(a => [a, a])), '');
+    fillSelect($('#fl-cost'), [['', '']].concat(costs.map(a => [a, a])), '');
     showErr($('#fill-err'), '');
     busy($('#fill-form'), false);
     openDialog($('#dlg-fill'));
@@ -4591,11 +4771,14 @@
     if (!r) { closeDialog($('#dlg-fill')); return; }
     const it = (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#fl-qty').focus(); return; }
+    const area = $('#fl-area-wrap').hidden ? '' : $('#fl-area').value, cost = $('#fl-cost-wrap').hidden ? '' : $('#fl-cost').value;
+    if (!$('#fl-area-wrap').hidden && !area) { showErr(err, 'Pick the building or area.'); $('#fl-area').focus(); return; }
+    if (!$('#fl-cost-wrap').hidden && !cost) { showErr(err, 'Pick the cost code.'); $('#fl-cost').focus(); return; }
     if (it && qty > avail(it)) { showErr(err, trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(avail(it)), tr(it.unit || ''))); $('#fl-qty').focus(); return; }
     showErr(err, '');
     busy(form, true);
     try {
-      const out = await act(r, 'fill', { qty: qty }, 'From the yard: {0}');
+      const out = await act(r, 'fill', { qty: qty, area: area, cost: cost }, 'From the yard: {0}');
       closeDialog($('#dlg-fill'));
       toast('Handed out from the yard.', out.queued);
     } catch (e) {
@@ -5179,7 +5362,7 @@
   // A foreman sends material lists and sees his own. A general foreman also plans the look-ahead.
   // The material manager keeps the yard: issues, receives deliveries with their paperwork, edits materials, and sends
   // lists for what the yard itself needs. Other people's requests are not his to see or to order.
-  const ROLE_PERMS = { admin: ALL_PERMS, material: ['inv', 'inv_edit', 'log', 'req_make', 'recv'], gf: ['inv', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
+  const ROLE_PERMS = { admin: ALL_PERMS, material: ['inv', 'inv_edit', 'log', 'req_make', 'recv'], gf: ['inv', 'req', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
   const U = { id: null };     // open user dialog (null id = new)
   const VIEW_ROLES = ['admin', 'material', 'gf', 'foreman', 'other'];
   // Admin: use this phone as another role, with the permissions that role starts with. The server changes what this
@@ -5212,9 +5395,9 @@
     $('#me-name').textContent = S.me ? S.me.name : '';
     $('#me-role').textContent = S.me ? [tr(ROLES[S.me.role] || ''), S.me.username].filter(Boolean).join(' · ') : '';
     for (const b of $('#lang-seg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
-    const exp = { inventory: can('inv'), activity: can('log'), requests: can('plan'), deliveries: can('recv') };
+    const exp = { inventory: can('inv'), activity: can('log'), requests: can('plan'), deliveries: can('recv'), usage: can('log') };
     for (const k of Object.keys(exp)) $('#exp-' + k).hidden = !exp[k];
-    $('#card-export').hidden = !exp.inventory && !exp.activity && !exp.requests && !exp.deliveries;
+    $('#card-export').hidden = !exp.inventory && !exp.activity && !exp.requests && !exp.deliveries && !exp.usage;
     const admin = isAdmin();
     // View as: for admins, and for an admin who is in another role's view right now
     const as = viewAs(), pick = $('#view-as'), sig = LANG + '|' + (as || 'admin');
@@ -5230,7 +5413,12 @@
     $('#card-users').hidden = !admin;
     $('#card-mail').hidden = !admin || !S.mail;
     if (admin && S.mail) renderMail();
+    $('#card-areas').hidden = !admin;
+    $('#card-costs').hidden = !admin;
+    if (admin) renderIssueLists();
     if (!admin) {
+      for (const id of ['#area-list', '#cost-list']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
+      for (const id of ['#area-add', '#cost-add']) $(id).value = '';
       S.users = []; S.usersSeen = false;
       if ($('#users').firstChild) $('#users').replaceChildren();
       // nothing of the email settings stays on the page for someone who is not an admin
@@ -5247,6 +5435,156 @@
     if (!S.usersSeen && !S.usersLoading) loadUsers();
     renderUsers();
   }
+  /* Buildings or areas and cost codes (admins): the two lists the Issue form picks from. */
+  const PICKS = { areas: { box: '#area-list', form: '#area-form', add: '#area-add', err: '#area-err' }, costs: { box: '#cost-list', form: '#cost-form', add: '#cost-add', err: '#cost-err' } };
+  function renderIssueLists() {
+    for (const k of Object.keys(PICKS)) {
+      const box = $(PICKS[k].box), list = siteList(k), sig = LANG + '\n' + list.join('\n');
+      if (box.dataset.sig === sig) continue;
+      box.dataset.sig = sig;
+      box.replaceChildren(...list.map(a => el('div', { class: 'mrow', role: 'listitem' }, [
+        el('span', null, a),
+        el('button', { type: 'button', class: 'btn small quiet', 'data-pick-del': a, text: 'Remove' })
+      ])));
+    }
+  }
+  // Saves both lists whole, with one of them changed. Each list is kept in order, a name once.
+  async function saveIssueList(k, list) {
+    const seen = new Set(), tidy = [];
+    for (const a of list) { const v = up(a).slice(0, 60); if (v && !seen.has(v)) { seen.add(v); tidy.push(v); } }
+    tidy.sort(collator.compare);
+    const data = { areas: siteList('areas'), costs: siteList('costs') };
+    data[k] = tidy;
+    const out = await call('mm_issue_lists', { p_data: data });
+    S.site = Object.assign({}, S.site || {}, { areas: Array.isArray(out.areas) ? out.areas : data.areas, costs: Array.isArray(out.costs) ? out.costs : data.costs });
+    schedule();
+  }
+  for (const k of Object.keys(PICKS)) {
+    const P = PICKS[k], form = $(P.form), box = $(P.add), err = $(P.err);
+    const add = async names => {
+      const fresh = names.map(up).filter(Boolean);
+      showErr(err, '');
+      if (!fresh.length) return;
+      if (siteList(k).length + fresh.length > 400) { showErr(err, 'A list holds 400 names.'); return; }
+      busy(form, true);
+      try {
+        await saveIssueList(k, siteList(k).concat(fresh));
+        box.value = '';
+      } catch (e) {
+        showErr(err, explain(e));
+      } finally {
+        busy(form, false);
+        box.focus();
+      }
+    };
+    form.addEventListener('submit', ev => { ev.preventDefault(); add([box.value]); });
+    // Several lines pasted at once are several names.
+    box.addEventListener('paste', ev => {
+      const t = ev.clipboardData ? ev.clipboardData.getData('text') : '';
+      if (!/[\r\n]/.test(t.trim())) return;
+      ev.preventDefault();
+      add(t.split(/[\r\n]+/));
+    });
+    $(P.box).addEventListener('click', async ev => {
+      const b = ev.target.closest('[data-pick-del]');
+      if (!b || b.disabled) return;
+      b.disabled = true;
+      showErr(err, '');
+      try {
+        await saveIssueList(k, siteList(k).filter(a => a !== b.dataset.pickDel));
+      } catch (e) {
+        b.disabled = false;
+        showErr(err, explain(e));
+      }
+    });
+  }
+
+  /* ---------- what was issued against each cost code, as an Excel file ---------- */
+
+  // Every issue with its day from one day through another: the server's, with what is still waiting on this phone.
+  async function issuesBetween(from, to) {
+    const a = dayStart(from), by = new Map();
+    try {
+      for (let off = 0; off < 200000;) {
+        const out = await call('mm_range', { p_what: 'log', p_before: null, p_from: a, p_limit: 500, p_offset: off });
+        const rows = Array.isArray(out.rows) ? out.rows : [];
+        for (const e of rows) by.set(e.id, e);
+        off += rows.length;
+        if (!out.more || !rows.length) break;
+      }
+    } catch (e) {
+      if (e.code !== 'unavailable') throw e;      // with no service the file is made from what the phone holds
+    }
+    for (const e of S.log) by.set(e.id, e);
+    return Array.from(by.values()).filter(e => e.kind === 'issue' && !e.undone && (e.date || isoOf(e.at)) >= from && (e.date || isoOf(e.at)) <= to);
+  }
+  function usageBook(list, from, to) {
+    const GRAY = 'D9D9D9';
+    const B = XL.book({ name: 'Calibri', sz: 11 }, { name: 'Calibri', sz: 11 });
+    const st = {
+      title: B.style({ font: { b: 1, sz: 14 } }),
+      head: B.style({ font: { b: 1 }, fill: GRAY, border: 'lrtb', h: 'center', v: 'center', wrap: 1 }),
+      text: B.style({ border: 'lrtb', v: 'center' }),
+      whole: B.style({ border: 'lrtb', fmt: 3, h: 'right', v: 'center' }),
+      two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' })
+    };
+    const sums = new Map();
+    for (const e of list) {
+      const key = (e.cost || '') + '\u0001' + (e.itemName || '') + '\u0001' + (e.unit || '');
+      const s = sums.get(key);
+      if (s) s.qty = round4(s.qty + num(e.qty)); else sums.set(key, { cost: e.cost || '', name: e.itemName || '', unit: e.unit || '', qty: num(e.qty) });
+    }
+    // issues that carry no cost code come last
+    const rows = Array.from(sums.values()).sort((x, y) => (x.cost ? 0 : 1) - (y.cost ? 0 : 1) || collator.compare(x.cost, y.cost) || collator.compare(x.name, y.name));
+    const job = jobCode(), sh = B.sheet('Usage');
+    sh.cols = [34, 52, 12, 12];
+    sh.row(0, 21); sh.set(0, 0, (job ? job + ' ' : '') + 'Usage by Cost Code ' + usDay(from) + ' to ' + usDay(to), st.title);
+    const H = 2;
+    sh.row(H, 30);
+    ['COST CODE', 'MATERIAL', 'QUANTITY', 'UNIT'].forEach((h, c) => sh.set(H, c, h, st.head));
+    let r = H + 1;
+    for (const x of rows) {
+      sh.set(r, 0, x.cost, st.text);
+      sh.set(r, 1, x.name, st.text);
+      sh.set(r, 2, x.qty, wholeOr2(x.qty, st.whole, st.two));
+      sh.set(r, 3, x.unit, st.text);
+      r++;
+    }
+    sh.filter = [H, 0, r - 1, 3];
+    sh.freeze = [H + 1, 1];
+    sh.fitWidth = true; sh.titles = [H, H];
+    return B;
+  }
+  $('#exp-usage').addEventListener('click', () => {
+    if (!can('log')) return;
+    $('#ux-from').value = addDays(today(), -29);
+    $('#ux-to').value = today();
+    showErr($('#ux-err'), '');
+    busy($('#ux-form'), false);
+    openDialog($('#dlg-ux'));
+    $('#ux-heading').focus();
+  });
+  $('#ux-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#ux-err');
+    const from = $('#ux-from').value, to = $('#ux-to').value, day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!day.test(from) || !day.test(to) || from > to) { showErr(err, 'Pick the first and the last day.'); return; }
+    showErr(err, '');
+    busy(form, true);
+    const mine = S.token;
+    try {
+      const list = await issuesBetween(from, to);
+      if (S.token !== mine) return;
+      if (!list.length) { showErr(err, 'Nothing was issued in those dates.'); return; }
+      await S.downloads.save({ filename: fileName('Usage by Cost Code'), data: usageBook(list, from, to).blob() });
+      closeDialog($('#dlg-ux'));
+    } catch (e) {
+      showErr(err, e && e.code ? explain(e) : 'The file could not be saved from this view.');
+    } finally {
+      busy(form, false);
+    }
+  });
+
   /* Request emails (admins): who gets them, the address they come from, and a test. */
   function mailTo() { return S.mail && Array.isArray(S.mail.to) ? S.mail.to.filter(a => typeof a === 'string' && a) : []; }
   function renderMail() {

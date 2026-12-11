@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.201930">
+<meta name="mm-version" content="20261211.210013">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.201930"></script>
+<script defer src="config.js?v=20261211.210013"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -338,6 +338,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 28px; }
 .pct { font-size: 13px; text-align: right; color: var(--muted); }
 .c-rem .pill { grid-column: 1 / -1; justify-self: start; }
 .c-act { display: flex; gap: 6px; justify-content: flex-end; }
+#rows-more { height: 1px; }
 .act3 .c-act .btn { padding-inline: 9px; }
 @media (min-width: 1180px) {
   .act3 .lhead, .act3 .row { grid-template-columns: minmax(200px, 1fr) 76px 84px 84px 120px 158px 262px; }
@@ -584,6 +585,7 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 .req[data-status="cancelled"] { border-left-color: var(--line); }
 .req[data-status="cancelled"] .req-main strong, .req[data-status="cancelled"] .req-qty { color: var(--muted); text-decoration: line-through; }
 .req-main .req-same { color: var(--warn); font-weight: 600; }
+.ls-row .req-main .req-same { color: var(--muted); font-weight: 400; }
 .req-list { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: end; margin-top: 12px; padding: 0 2px; }
 .req-list:first-child { margin-top: 0; }
 .req-list .req-main strong { font: 700 19px/1.2 var(--font-display); letter-spacing: .04em; text-transform: uppercase; }
@@ -668,6 +670,12 @@ button.req.dv:hover { background: var(--surface-2); }
 .mrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .mrow:first-child { border-top: 0; }
 .mrow span { font-weight: 500; overflow-wrap: anywhere; }
+.pick-keep { max-height: 264px; overflow-y: auto; }
+.ct-rows { display: grid; max-height: min(56vh, 520px); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+.ct-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(34px, auto); gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.ct-row:first-child { border-top: 0; }
+.ct-row .ct-qty { width: 100%; }
+.ct-row .unit { font-size: 12px; font-weight: 600; color: var(--muted); }
 .checks { display: grid; gap: 0; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 36px; font-weight: 500; }
 .check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
@@ -730,14 +738,23 @@ button.req.dv:hover { background: var(--surface-2); }
 .splash-title { margin: 4px 0 0; font: 600 26px/1 var(--font-display); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; animation: splash-track .8s cubic-bezier(.2, .8, .2, 1) .5s both; }
 .splash-line { width: 148px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .22); overflow: hidden; animation: splash-rise .6s ease .75s both; }
 .splash-line i { display: block; width: 40%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, rgba(141, 176, 247, 0), #FFFFFF 60%); animation: splash-load 1.1s ease-in-out infinite; }
-/* The corner art sits in from the home bar and the rounded corner, so its words are never cut off. Its navy is carried
-   on to the edges of the screen below it and beside it: the curve meets the art's bottom edge 46.25% across and its
-   right edge 38.33% down, rising 2.35 for every 1 across. */
-.splash-corner { position: absolute; right: var(--sar); bottom: var(--sab); width: min(72vw, 420px, 78vh); width: min(72vw, 420px, 78dvh); animation: splash-corner .7s cubic-bezier(.2, .8, .2, 1) .2s both; }
-.splash-corner img { display: block; width: 100%; height: auto; }
-.splash-corner::before, .splash-corner::after { content: ""; position: absolute; background: #0F1B42; }
-.splash-corner::after { top: calc(100% - 1px); left: calc(46.25% - var(--sab)); right: calc(0px - var(--sar)); height: calc(var(--sab) + 1px); border-top-left-radius: var(--sab) calc(var(--sab) + 1px); }
-.splash-corner::before { left: calc(100% - 1px); width: calc(var(--sar) + 1px); top: calc(38.33% - var(--sar) * 2.35); bottom: 0; clip-path: polygon(0 calc(var(--sar) * 2.35), 100% 0, 100% 100%, 0 100%); }
+/* The corner wedge is drawn, not a picture, so its two tips come to points on the very edges of the screen. Its curve is
+   the brand art's own: a circle of radius 441.5 centred at 295.2, 73.1 on the 720 by 514 art. The words are cut from that
+   art and sit in from the home bar and the rounded corner; the wedge grows by the same room so they stay inside it. */
+.splash-corner {
+  --a: min(72vw, 420px, 78vh);
+  --h: calc(var(--a) * .4454 + (var(--sab) + var(--sar)) * 1.7);
+  position: absolute; right: 0; bottom: 0; height: var(--h); width: calc(var(--h) * 1.2535);
+  animation: splash-corner .7s cubic-bezier(.2, .8, .2, 1) .2s both;
+}
+@supports (height: 1dvh) { .splash-corner { --a: min(72vw, 420px, 78dvh); } }
+.splash-corner svg { display: block; width: 100%; height: 100%; }
+.splash-corner i {
+  position: absolute; right: calc(var(--sar) + var(--a) * .0278); bottom: calc(var(--sab) + var(--a) * .025);
+  width: calc(var(--a) * .1611); height: calc(var(--a) * .0903);
+  background: url("assets/magnum-corner-power-ahead.png") calc(var(--a) * -.8111) calc(var(--a) * -.5986) / var(--a) auto no-repeat;
+  mix-blend-mode: lighten;
+}
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 /* The same fade under its own name: a running animation that only changes speed does not start over. */
 @keyframes splash-leave { to { opacity: 0; visibility: hidden; } }
@@ -983,7 +1000,7 @@ button.req.dv:hover { background: var(--surface-2); }
     <p class="splash-title">Material inventory</p>
     <div class="splash-line"><i></i></div>
   </div>
-  <div class="splash-corner"><img src="assets/magnum-corner-power-ahead.png" alt="" width="720" height="514"></div>
+  <div class="splash-corner"><svg viewBox="318 193.3 402 320.7" preserveAspectRatio="none" aria-hidden="true"><path d="M318 514A441.5 441.5 0 0 0 720 193.3V514Z" fill="#0F1B42"/></svg><i></i></div>
   </div>
 </div>
 
@@ -1072,6 +1089,7 @@ button.req.dv:hover { background: var(--surface-2); }
         </div>
         <button type="button" class="btn primary" id="btn-place" hidden>Put material here</button>
         <button type="button" class="btn" id="btn-area" hidden>Section QR</button>
+        <button type="button" class="btn" id="btn-count" hidden>Count</button>
         <div class="sel only-cards">
           <label class="sr" for="f-sort">Sort by</label>
           <select id="f-sort">
@@ -1097,6 +1115,7 @@ button.req.dv:hover { background: var(--surface-2); }
         <span></span>
       </div>
       <div class="rows" id="rows" role="list"></div>
+      <div id="rows-more" aria-hidden="true" hidden></div>
       <div class="empty" id="list-empty" hidden></div>
     </div>
   </section>
@@ -1226,6 +1245,7 @@ button.req.dv:hover { background: var(--surface-2); }
           <button type="button" class="btn" id="exp-requests">Look-ahead as Excel</button>
           <button type="button" class="btn" id="exp-activity">Activity as CSV</button>
           <button type="button" class="btn" id="exp-deliveries">Deliveries as Excel</button>
+          <button type="button" class="btn" id="exp-usage">Usage by cost code</button>
         </div>
       </div>
       <div class="card" id="card-backup" hidden>
@@ -1252,6 +1272,38 @@ button.req.dv:hover { background: var(--surface-2); }
             </div>
           </div>
         </form>
+      </div>
+      <div class="card" id="card-areas" hidden>
+        <h2>Buildings and areas</h2>
+        <div class="mail-list pick-keep" id="area-list" role="list"></div>
+        <form id="area-form" novalidate>
+          <div class="fields">
+            <div class="f wide">
+              <label for="area-add">Building or area</label>
+              <input id="area-add" class="up" type="text" maxlength="60" autocomplete="off">
+            </div>
+            <div class="f end">
+              <button type="submit" class="btn">Add</button>
+            </div>
+          </div>
+        </form>
+        <p class="err" id="area-err" role="alert" hidden></p>
+      </div>
+      <div class="card" id="card-costs" hidden>
+        <h2>Cost codes</h2>
+        <div class="mail-list pick-keep" id="cost-list" role="list"></div>
+        <form id="cost-form" novalidate>
+          <div class="fields">
+            <div class="f wide">
+              <label for="cost-add">Cost code</label>
+              <input id="cost-add" class="up" type="text" maxlength="60" autocomplete="off">
+            </div>
+            <div class="f end">
+              <button type="submit" class="btn">Add</button>
+            </div>
+          </div>
+        </form>
+        <p class="err" id="cost-err" role="alert" hidden></p>
       </div>
       <div class="card" id="card-mail" hidden>
         <div class="card-row">
@@ -1323,6 +1375,14 @@ button.req.dv:hover { background: var(--surface-2); }
       <div class="f wide">
         <label for="txn-who" id="txn-who-label">Issued to</label>
         <input id="txn-who" type="text" list="who-list" maxlength="80" autocomplete="off">
+      </div>
+      <div class="f wide" id="txn-area-wrap" hidden>
+        <label for="txn-area">Building or area</label>
+        <select id="txn-area"></select>
+      </div>
+      <div class="f wide" id="txn-cost-wrap" hidden>
+        <label for="txn-cost">Cost code</label>
+        <select id="txn-cost"></select>
       </div>
       <div class="f wide" id="txn-ref-wrap">
         <label for="txn-ref">Ticket or PO number</label>
@@ -1614,6 +1674,14 @@ button.req.dv:hover { background: var(--surface-2); }
         <label for="fl-qty">Quantity handed out</label>
         <input id="fl-qty" class="num" type="number" inputmode="decimal" min="0" step="any" required>
       </div>
+      <div class="f wide" id="fl-area-wrap" hidden>
+        <label for="fl-area">Building or area</label>
+        <select id="fl-area"></select>
+      </div>
+      <div class="f wide" id="fl-cost-wrap" hidden>
+        <label for="fl-cost">Cost code</label>
+        <select id="fl-cost"></select>
+      </div>
     </div>
     <p class="after" id="fill-have"></p>
     <p class="err" id="fill-err" role="alert" hidden></p>
@@ -1773,6 +1841,41 @@ button.req.dv:hover { background: var(--surface-2); }
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
       <button type="submit" class="btn primary">Save file</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-ux" aria-labelledby="ux-heading">
+  <form id="ux-form" novalidate>
+    <h2 id="ux-heading" tabindex="-1">Usage by cost code</h2>
+    <div class="fields">
+      <div class="f">
+        <label for="ux-from">From</label>
+        <input id="ux-from" type="date" required>
+      </div>
+      <div class="f">
+        <label for="ux-to">To</label>
+        <input id="ux-to" type="date" required>
+      </div>
+    </div>
+    <p class="err" id="ux-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Cancel</button>
+      <button type="submit" class="btn primary">Save file</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-count" aria-labelledby="count-heading">
+  <form id="count-form" novalidate>
+    <h2 id="count-heading" tabindex="-1">Count</h2>
+    <div class="ct-rows" id="count-rows" role="list"></div>
+    <p class="err" id="count-err" role="alert" hidden></p>
+    <div class="d-foot">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="submit" class="btn primary" id="count-save">Save count</button>
     </div>
   </form>
 </dialog>
@@ -1953,8 +2056,8 @@ button.req.dv:hover { background: var(--surface-2); }
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="outbox.js?v=20261211.201930"></script>
-<script defer src="catalog.js?v=20261211.201930"></script>
-<script defer src="app.js?v=20261211.201930"></script>
+<script defer src="outbox.js?v=20261211.210013"></script>
+<script defer src="catalog.js?v=20261211.210013"></script>
+<script defer src="app.js?v=20261211.210013"></script>
 </body>
 </html>
