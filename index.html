@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261211.224630">
+<meta name="mm-version" content="20261214.120756">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261211.224630"></script>
+<script defer src="config.js?v=20261214.120756"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -285,7 +285,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 28px; }
 .sel select { padding-right: 28px; }
 .sel { flex: 0 1 auto; }
 .only-cards { display: none; }
-.qr-tag { margin-left: 8px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--accent); }
+.amt-btn { padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); color: inherit; font: inherit; cursor: pointer; }
+.amt-btn:hover { border-color: var(--accent); }
 .count { margin: 0; font-size: 14px; color: var(--muted); }
 .count button { padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; text-decoration: underline; }
 
@@ -407,7 +408,7 @@ dialog h2:focus { outline: none; }
 .fields .f { display: grid; gap: 4px; min-width: 0; }
 .fields .wide { grid-column: 1 / -1; }
 .fields label { font-size: 13px; font-weight: 600; color: var(--muted); }
-.fields input.up { text-transform: uppercase; }
+.fields input.up, .scan-manual input.up { text-transform: uppercase; }
 .fields input::placeholder { text-transform: none; }
 /* The names found under a material box as someone types */
 .sg { max-height: 236px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
@@ -430,9 +431,6 @@ dialog h2:focus { outline: none; }
 .stepper input { text-align: center; font-size: 19px; font-weight: 600; }
 
 /* QR label preview in the edit dialog */
-.label-box { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
-.label-box img { display: block; width: 100%; height: auto; border-radius: 4px; background: #FFFFFF; }
-.label-side { display: grid; gap: 8px; justify-items: start; }
 
 /* Scan dialog */
 .scan-body { display: grid; gap: 14px; padding: 18px 20px 16px; }
@@ -442,17 +440,6 @@ dialog h2:focus { outline: none; }
 dialog form.scan-manual { display: grid; gap: 4px; padding: 0; }
 .scan-manual label { font-size: 13px; font-weight: 600; color: var(--muted); }
 .scan-wait { margin: 0; padding: 30px 0; text-align: center; font-weight: 600; color: var(--muted); }
-.found-card { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: var(--radius); background: var(--surface-2); }
-.found-card[data-status="low"] { border-left-color: var(--warn); }
-.found-card[data-status="out"] { border-left-color: var(--bad); }
-.found-name { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; word-spacing: .14em; overflow-wrap: anywhere; }
-.found-qty { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
-.found-qty strong { font: 700 42px/1 var(--font-display); font-variant-numeric: tabular-nums; }
-.found-qty .unit { font-size: 14px; font-weight: 600; color: var(--muted); }
-.found-qty .pill { align-self: center; }
-.code-line { display: grid; gap: 2px; margin: 0; }
-.code-line .lbl { font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
-.code-line code { font: 600 16px/1.3 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; overflow-wrap: anywhere; }
 .assign { display: grid; gap: 8px; }
 .pick { display: grid; gap: 6px; max-height: 320px; overflow: auto; }
 .pick-item { display: grid; gap: 1px; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); text-align: left; }
@@ -886,6 +873,7 @@ button.req.dv:hover { background: var(--surface-2); }
   .c-avail { grid-area: avail; display: grid; justify-items: end; }
   .c-avail strong { font-size: 22px; line-height: 1; }
   .c-avail .unit { margin: 2px 0 0; }
+  .amt-btn { display: grid; justify-items: end; padding: 6px 10px; }
   .c-rem { grid-area: rem; grid-template-columns: 1fr 40px auto; }
   .c-rem .pill { grid-column: auto; }
   .c-sec { grid-area: sec; }
@@ -951,7 +939,6 @@ button.req.dv:hover { background: var(--surface-2); }
   #dlg-scan .d-foot .btn { order: 0; flex: 1 1 calc(50% - 4px); }
   .stepper { grid-template-columns: 56px minmax(0, 1fr) 56px; }
   .stepper input { min-height: 56px; font-size: 24px; }
-  .label-box { grid-template-columns: minmax(0, 150px) minmax(0, 1fr); }
   .lrow {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "kind when qty" "main main main" "undo undo undo";
@@ -1087,9 +1074,9 @@ button.req.dv:hover { background: var(--surface-2); }
           <label class="sr" for="f-section">Section</label>
           <select id="f-section"><option value="">All sections</option></select>
         </div>
-        <button type="button" class="btn primary" id="btn-place" hidden>Put material here</button>
+        <button type="button" class="btn primary" id="btn-count" hidden>Count</button>
+        <button type="button" class="btn" id="btn-place" hidden>Put material here</button>
         <button type="button" class="btn" id="btn-area" hidden>Section QR</button>
-        <button type="button" class="btn" id="btn-count" hidden>Count</button>
         <div class="sel only-cards">
           <label class="sr" for="f-sort">Sort by</label>
           <select id="f-sort">
@@ -1441,25 +1428,6 @@ button.req.dv:hover { background: var(--surface-2); }
         <label for="it-reason">Reason for a count correction</label>
         <input id="it-reason" type="text" maxlength="200" autocomplete="off">
       </div>
-      <div class="f wide">
-        <label for="it-code">QR code</label>
-        <div class="inline">
-          <input id="it-code" type="text" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="None assigned">
-          <button type="button" class="btn" id="it-code-scan">Scan</button>
-          <button type="button" class="btn" id="it-code-new">New code</button>
-        </div>
-      </div>
-      <div class="label-box wide" id="label-box" hidden>
-        <img id="label-img" alt="QR label for this material" width="1050" height="600">
-        <div class="label-side">
-          <button type="button" class="btn" id="label-save">Save label</button>
-        </div>
-      </div>
-    </div>
-    <div class="confirm" id="code-confirm" hidden>
-      <p id="code-confirm-text"></p>
-      <button type="button" class="btn danger" id="code-move">Move it here</button>
-      <button type="button" class="btn" id="code-keep">Leave it there</button>
     </div>
     <p class="err" id="item-err" role="alert" hidden></p>
     <div class="confirm" id="item-confirm" hidden>
@@ -1982,10 +1950,10 @@ button.req.dv:hover { background: var(--surface-2); }
         <button type="button" class="btn big" id="scan-pick">Choose a photo</button>
       </div>
       <form class="scan-manual" id="scan-manual" novalidate>
-        <label for="scan-text">Or type the code</label>
+        <label for="scan-text">Or type the section</label>
         <div class="inline">
-          <input class="inp" id="scan-text" type="text" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false">
-          <button type="submit" class="btn">Look up</button>
+          <input class="inp up" id="scan-text" type="text" list="section-list" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button type="submit" class="btn">Open</button>
         </div>
       </form>
     </div>
@@ -1994,25 +1962,7 @@ button.req.dv:hover { background: var(--surface-2); }
       <p class="scan-wait" role="status">Reading the code</p>
     </div>
 
-    <div class="scan-sec" id="scan-found" hidden>
-      <div class="found-card" id="found-card"></div>
-      <div class="scan-actions" id="found-actions"></div>
-    </div>
-
-    <div class="scan-sec" id="scan-unknown" hidden>
-      <p class="code-line"><span class="lbl">Code</span><code id="unknown-code"></code></p>
-      <p class="hint" id="unknown-hint"></p>
-      <div class="assign" id="assign-box">
-        <label class="sr" for="assign-q">Find the material this code belongs to</label>
-        <input class="inp" id="assign-q" type="search" placeholder="Search for the material" autocomplete="off" enterkeyhint="search">
-        <div class="pick" id="assign-list"></div>
-        <button type="button" class="btn" id="assign-new">Add a new material with this code</button>
-      </div>
-      <p class="err" id="assign-err" role="alert" hidden></p>
-    </div>
-
     <div class="d-foot">
-      <button type="button" class="btn" id="scan-again" hidden>Scan another</button>
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Close</button>
     </div>
@@ -2056,8 +2006,8 @@ button.req.dv:hover { background: var(--surface-2); }
 
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script defer src="outbox.js?v=20261211.224630"></script>
-<script defer src="catalog.js?v=20261211.224630"></script>
-<script defer src="app.js?v=20261211.224630"></script>
+<script defer src="outbox.js?v=20261214.120756"></script>
+<script defer src="catalog.js?v=20261214.120756"></script>
+<script defer src="app.js?v=20261214.120756"></script>
 </body>
 </html>

@@ -22,21 +22,20 @@
     reqStatus: 'all', reqRange: '14', reqGroup: '', reqCap: 150, reqWeek: '', reqConfirm: null, reqDelete: null, planOpen: new Set(),
     actTab: 'log', dvQ: '', dvGroup: '', dvOpen: new Map(), area: '', online: true,
     canWrite: false, canWriteKnown: true,
-    items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false, pendingCode: '',
+    items: new Map(), itemsSeen: false, itemsLoaded: false, itemsFresh: false,
     log: [], logSeen: false,
     site: null, banner: '',
-    q: '', type: '', section: '', status: 'all', noCode: false, sort: 'name', dir: 1,
+    q: '', type: '', section: '', status: 'all', sort: 'name', dir: 1,
     logQ: '', logKind: '', view: 'inventory', viewSet: false
   };
   const T = { id: null, kind: 'issue', last: null };   // open issue / receive dialog; last: who, where and what the last issue said
   // A yard count: what was typed and not saved yet, by material. was: what the record held when each count was
   // typed. again: materials the server left alone because they moved after that, which are counted again.
-  const CT = { section: '', vals: new Map(), was: new Map(), again: new Set() };
-  const E = { id: null, moveFrom: null, clashId: null, label: null, codeOnly: false, made: false };   // open add / edit dialog (null id = add)
-  const Q = { mode: 'lookup', run: 0, code: '', confirmId: null };      // scan dialog
+  const CT = { section: '', one: '', vals: new Map(), was: new Map(), again: new Set() };
+  const E = { id: null, was: null };   // open add / edit dialog (null id = add)
+  const Q = { run: 0, quiet: false };      // scan dialog
   const CARDS = window.matchMedia('(max-width: 1179px)');
   const TOUCH = window.matchMedia('(pointer: coarse)');
-  const MAX_CODE = 300;
 
   /* ---------- language: English or Spanish ---------- */
 
@@ -81,7 +80,6 @@
     'All types': 'Todos los tipos',
     'No type': 'Sin tipo',
     'No QR code': 'Sin código QR',
-    'Has a QR code': 'Tiene código QR',
     'Unnamed material': 'Material sin nombre',
     'Issue': 'Entregar',
     'Receive': 'Recibir',
@@ -160,13 +158,7 @@
     'Quantity on hand now': 'Cantidad disponible ahora',
     'Quantity used': 'Cantidad usada',
     'Reason for a count correction': 'Motivo de la corrección del conteo',
-    'QR code': 'Código QR',
-    'None assigned': 'Sin asignar',
-    'New code': 'Código nuevo',
-    'QR label for this material': 'Etiqueta QR de este material',
     'Save label': 'Guardar etiqueta',
-    'Move it here': 'Moverlo aquí',
-    'Leave it there': 'Dejarlo allá',
     'Delete this material? Its past activity stays in the log.': '¿Eliminar este material? Su actividad anterior se queda en el registro.',
     'Delete material': 'Eliminar material',
     'Keep it': 'Conservarlo',
@@ -177,44 +169,27 @@
     'Quantities must be zero or more.': 'Las cantidades deben ser cero o más.',
     'Used can\'t be more than received.': 'Lo usado no puede ser más que lo recibido.',
     'The alert level must be zero or more.': 'El nivel de alerta debe ser cero o más.',
-    'That QR code text is too long. Keep it under {0} characters.': 'El texto del código QR es demasiado largo. Usa menos de {0} caracteres.',
-    'This QR code is already on {0}. Move it to this material?': 'Este código QR ya está en {0}. ¿Moverlo a este material?',
     'Added {0}.': 'Se agregó {0}.',
     'Saved {0}.': 'Se guardó {0}.',
     'Deleted {0}.': 'Se eliminó {0}.',
     'Received changed from {0} to {1}': 'Recibido cambió de {0} a {1}',
     'Used changed from {0} to {1}': 'Usado cambió de {0} a {1}',
-    'QR code saved.': 'Código QR guardado.',
     'Scan a QR code': 'Escanear un código QR',
-    'Scan a code for this material': 'Escanear un código para este material',
     'Take photo': 'Tomar foto',
     'Choose a photo': 'Elegir una foto',
-    'Or type the code': 'O escribe el código',
-    'Look up': 'Buscar',
     'Reading the code': 'Leyendo el código',
-    'Code': 'Código',
-    'Find the material this code belongs to': 'Busca el material al que pertenece este código',
-    'Search for the material': 'Buscar el material',
-    'Add a new material with this code': 'Agregar un material nuevo con este código',
-    'Scan another': 'Escanear otro',
     'Close': 'Cerrar',
     'That photo could not be opened. Try taking it again.': 'No se pudo abrir esa foto. Intenta tomarla de nuevo.',
     'The code reader did not load. Check the connection, reload the page, or type the code instead.': 'El lector de códigos no cargó. Revisa la conexión, vuelve a cargar la página o escribe el código.',
     'That photo could not be read. Try taking it again.': 'No se pudo leer esa foto. Intenta tomarla de nuevo.',
     'No QR code found in that photo. Move closer so the code fills most of the frame, hold steady, and try again.': 'No se encontró un código QR en esa foto. Acércate para que el código llene casi todo el cuadro, mantén firme el teléfono e intenta de nuevo.',
-    'Type the code first.': 'Escribe el código primero.',
-    'That code holds more text than a material tag can use.': 'Ese código tiene más texto del que puede usar una etiqueta de material.',
-    'That material is no longer in the inventory.': 'Ese material ya no está en el inventario.',
-    'Material found': 'Material encontrado',
+    'Type the section first.': 'Escribe la sección primero.',
+    'That is not a section code.': 'Ese no es un código de sección.',
+    'Or type the section': 'O escribe la sección',
+    'Open': 'Abrir',
     '{0} available': '{0} disponibles',
-    'This code is not on a material yet.': 'Este código todavía no está en ningún material.',
-    'Replace code': 'Reemplazar código',
-    '{0} already has a QR code. Replace it with this one?': '{0} ya tiene un código QR. ¿Reemplazarlo con este?',
-    'Already has a QR code': 'Ya tiene código QR',
     'No materials match that search.': 'Ningún material coincide con esa búsqueda.',
     'Showing {0} of {1}.': 'Mostrando {0} de {1}.',
-    'That code was just put on {0}.': 'Ese código se acaba de poner en {0}.',
-    'QR code assigned to {0}.': 'Código QR asignado a {0}.',
     'SECTION {0}': 'SECCIÓN {0}',
     'The label could not be made.': 'No se pudo hacer la etiqueta.',
     'The label could not be saved from this view.': 'No se pudo guardar la etiqueta desde esta vista.',
@@ -436,20 +411,6 @@
   }
   applyLang();
 
-  /* ---------- QR codes: a code in the page address ---------- */
-
-  // A label's QR holds the code alone. Labels made on 2026-12-10 held this page's address with the code after the #
-  // (a phone's camera then opened the Claude app instead of this page, so that was dropped). That form is still read:
-  // by the Scan button, and from the address when the page is opened with a code after the #.
-  const LINK_CODE = /^[A-Za-z0-9][A-Za-z0-9-]{2,63}$/;
-  const NOT_CODES = ['inventory', 'activity', 'requests', 'plan', 'settings', 'sidebar', 'customize', 'upgrade', 'downloads'];
-  function linkable(code) { return LINK_CODE.test(code) && NOT_CODES.indexOf(code.toLowerCase()) < 0 && !/^comment-/i.test(code); }
-  function codeInHash() {
-    let h = '';
-    try { h = decodeURIComponent(String(location.hash || '').slice(1)); } catch (e) { return ''; }
-    return linkable(h) ? h : '';
-  }
-
   /* ---------- opening splash ---------- */
 
   const splash = $('#splash');
@@ -460,18 +421,7 @@
     splashEnding = true;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const wait = Math.max(0, (calm ? 500 : 1500) - (Date.now() - splashAt));     // long enough to see the mark light up
-    setTimeout(() => { if (splash.isConnected) splash.classList.add('done'); openPending(); }, wait);
-  }
-  // Opened with a code after the # in the address: show that material.
-  function openPending() {
-    if (!S.pendingCode || !S.itemsFresh || !S.db) return;
-    if (splash && splash.isConnected && !splash.classList.contains('done')) return;
-    if (document.querySelector('dialog[open]')) return;
-    const code = S.pendingCode;
-    S.pendingCode = '';
-    try { location.hash = S.view; } catch (e) { /* hash is a convenience */ }
-    openScan('lookup', true);
-    gotCode(code);
+    setTimeout(() => { if (splash.isConnected) splash.classList.add('done'); }, wait);
   }
   // Keeps the splash the size of what the phone is showing, so the corner art is never below the edge of the screen.
   // A page saved to an iPhone home screen can be told it is taller than the screen, and a keyboard or a browser bar
@@ -782,7 +732,7 @@
         name: d.name, type: d.type || '', unit: d.unit || '', section: d.section || '',
         // a count the form left alone stays what it is now
         received: cur && d.receivedSame ? num(cur.received) : num(d.received), used: !cur ? 0 : d.usedSame ? num(cur.used) : num(d.used),
-        min: d.min == null ? null : d.min, code: d.code || '', wait: o.state !== 'sent'
+        min: d.min == null ? null : d.min, code: 'code' in d ? d.code || '' : cur ? cur.code || '' : '', wait: o.state !== 'sent'
       }));
     },
     mm_code_set(V, a) {
@@ -1287,13 +1237,13 @@
       if (!sameU && num(cur.used) !== f.used) parts.push(trf('Used changed from {0} to {1}', fmt(cur.used), fmt(f.used)));
       if (f.reason) parts.push(f.reason.charAt(0).toUpperCase() + f.reason.slice(1));
     }
-    const data = { name: f.name, type: f.type, unit: f.unit, section: f.section, received: f.received, used: id == null ? 0 : f.used, min: f.min, code: f.code };
+    const data = { name: f.name, type: f.type, unit: f.unit, section: f.section, received: f.received, used: id == null ? 0 : f.used, min: f.min };
     if (sameR) data.receivedSame = true;
     if (sameU) data.usedSame = true;
     if (id == null) data.newId = newItemId();      // named here, so it can be shown and used before the server has it
     let out;
     try {
-      out = await send('mm_item_save', { p_id: id, p_data: data, p_move_from: f.moveFrom || null, p_note: parts.join('. ') },
+      out = await send('mm_item_save', { p_id: id, p_data: data, p_move_from: null, p_note: parts.join('. ') },
         [id == null ? 'Add {0}' : 'Change {0}', f.name]);
     } catch (e) {
       if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
@@ -1303,27 +1253,7 @@
     return out.id || id || data.newId;
   }
 
-  // QR codes live on the material as plain text in `code`. One code belongs to one material.
-  function noteCode(id, code) {      // show a saved code at once, ahead of the next load
-    const it = S.items.get(id);
-    if (it) { it.code = code; schedule(); }
-  }
   function nameOf(id) { const it = S.items.get(id); return it ? it.name || '' : ''; }
-  async function clearCode(id) {
-    try { await send('mm_code_set', { p_id: id, p_code: '', p_move_from: null }, ['QR code off {0}', nameOf(id)]); }
-    catch (e) { if (e.code !== 'gone') throw e; }
-    noteCode(id, '');
-  }
-  async function setCode(id, code, moveFrom) {
-    try {
-      await send('mm_code_set', { p_id: id, p_code: code, p_move_from: moveFrom || null }, ['QR code on {0}', nameOf(id)]);
-    } catch (e) {
-      if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
-      throw e;
-    }
-    if (moveFrom) noteCode(moveFrom, '');
-    noteCode(id, code);
-  }
 
   async function deleteItem(id) {
     return send('mm_item_delete', { p_id: id }, ['Delete {0}', nameOf(id)]);
@@ -1336,7 +1266,6 @@
     else if (S.type && (it.type || '') !== S.type) return false;
     if (S.section === '__none') { if ((it.section || '') !== '') return false; }
     else if (S.section && (it.section || '') !== S.section) return false;
-    if (S.noCode && it.code) return false;
     return true;
   }
   function sortItems(arr) {
@@ -1370,7 +1299,7 @@
     }, { rootMargin: '1200px 0px' });
   }
   function rowSig(it) {
-    return [LANG, S.canWrite ? 1 : 0, can('req_make') ? 1 : 0, S.narrow ? 1 : 0, it.name, it.type, it.section, it.unit, it.received, it.used, it.min, it.code ? 1 : 0].join('\u0001');
+    return [LANG, S.canWrite ? 1 : 0, can('req_make') ? 1 : 0, S.narrow ? 1 : 0, it.name, it.type, it.section, it.unit, it.received, it.used, it.min].join('\u0001');
   }
   function rowEl(it) {
     const a = avail(it), p = pct(it), st = statusOf(it);
@@ -1386,6 +1315,7 @@
       el('span', { class: 'pct num', text: p == null ? '' : Math.round(p * 100) + '%' }),
       st === 'out' ? el('span', { class: 'pill out', text: 'Out of stock' }) : st === 'low' ? el('span', { class: 'pill low', text: 'Low' }) : null
     ]);
+    const amount = [el('strong', { text: fmt(a) }), el('span', { class: 'unit', text: it.unit || '' })];
     const act = el('div', { class: 'c-act' });
     if (S.canWrite) {
       act.append(
@@ -1398,11 +1328,12 @@
       act.append(el('button', { type: 'button', class: 'btn small issue', 'data-act': 'request', 'data-id': it.id, text: 'Request' }));
     }
     row.append(
-      el('div', { class: 'c-name' }, [nameNode, el('span', { class: 'sub' }, [it.type || 'No type', it.code ? el('span', { class: 'qr-tag', title: 'Has a QR code', text: 'QR' }) : null])]),
+      el('div', { class: 'c-name' }, [nameNode, el('span', { class: 'sub', text: it.type || 'No type' })]),
       el('div', { class: 'c-sec', 'data-label': 'Section', text: it.section || (S.narrow ? 'None' : '') }),
       el('div', { class: 'c-rec num', 'data-label': 'Received', text: fmt(it.received) }),
       el('div', { class: 'c-used num', 'data-label': 'Used', text: fmt(it.used) }),
-      el('div', { class: 'c-avail num' }, [el('strong', { text: fmt(a) }), el('span', { class: 'unit', text: it.unit || '' })]),
+      // Whoever keeps the stock presses the amount to put in what is really there.
+      el('div', { class: 'c-avail num' }, S.canWrite ? el('button', { type: 'button', class: 'amt-btn', 'data-act': 'count', 'data-id': it.id }, amount) : amount),
       rem,
       act
     );
@@ -1491,7 +1422,7 @@
     fillSelect($('#f-section'), secOpts, S.section);
     S.section = $('#f-section').value;
     $('#btn-place').hidden = !(S.canWrite && S.section && S.section !== '__none');
-    $('#btn-count').hidden = !(S.canWrite && S.section);
+    $('#btn-count').hidden = !(S.canWrite && S.section && all.some(it => S.section === '__none' ? !it.section : it.section === S.section));
     fillDatalist($('#type-list'), TYPES.concat(typeNames.filter(t => TYPES.indexOf(t) < 0)));
     fillDatalist($('#section-list'), sectionNames);
 
@@ -1506,7 +1437,7 @@
     if (found) shown.sort((a, b) => found.get(b.id) - found.get(a.id));      // the best fit first, the chosen order among equals
     $('#rows').parentNode.classList.toggle('act3', S.canWrite && can('req_make'));     // three buttons to a material
     // A new search, filter or order starts the list from its first part again.
-    const listKey = [S.q, S.type, S.section, S.status, S.noCode, S.sort, S.dir].join('\u0001');
+    const listKey = [S.q, S.type, S.section, S.status, S.sort, S.dir].join('\u0001');
     if (ROWS.key !== listKey) { ROWS.key = listKey; ROWS.cap = ROW_STEP; }
     const box = $('#rows'), keep = new Set();
     let at = box.firstChild;
@@ -1535,7 +1466,7 @@
     const sortSel = $('#f-sort');
     if (Array.from(sortSel.options).some(o => o.value === sortVal)) sortSel.value = sortVal;
 
-    const filtered = S.q.trim() !== '' || S.type !== '' || S.section !== '' || S.status !== 'all' || S.noCode;
+    const filtered = S.q.trim() !== '' || S.type !== '' || S.section !== '' || S.status !== 'all';
     const line = $('#count-line');
     line.replaceChildren();
     const empty = $('#list-empty');
@@ -1654,7 +1585,7 @@
     if (S.me && (!S.viewSet || !canView(S.view))) {
       // Nobody has picked a page yet, or this one is no longer theirs: open on this person's own work.
       S.view = homeView(); S.viewSet = true;
-      try { if (!S.pendingCode) history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
+      try { history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
     }
     // Requests have a tab of their own while the bar has room for it. Someone with every page reaches them from Inventory.
     const reqInside = !!S.me && canView('inventory') && canView('requests') && VIEWS.filter(canView).length > 4;
@@ -1697,7 +1628,6 @@
       else renderSettings();
     }
     if ($('#dlg-txn').open) updateTxnPreview();
-    openPending();
   }
 
   // What each page needs. The server enforces the same thing: a page a person may not see gets no data.
@@ -1732,7 +1662,7 @@
   }
   // A page this person may not see keeps nothing in it, including what was there before a permission was taken away.
   const VIEW_BOXES = {
-    inventory: '#rows, #f-type, #f-section, #found-card, #found-actions, #type-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
+    inventory: '#rows, #f-type, #f-section, #type-list, #section-list, #who-list, #count-line, #list-empty, #tiles .n',
     requests: '#reqs, #req-count, #req-tiles .n',
     plan: '#plan-weeks, #week-range',
     activity: '#log, #log-count, #delivs, #deliv-count'
@@ -1838,7 +1768,9 @@
 
   /* ---------- yard count: what is really on the shelf, a section at a time ---------- */
 
+  // A whole section, or the one material whose amount was pressed.
   function countItems() {
+    if (CT.one) { const it = S.items.get(CT.one); return it ? [it] : []; }
     return Array.from(S.items.values()).filter(it => CT.section === '__none' ? !it.section : it.section === CT.section)
       .sort((a, b) => collator.compare(a.name || '', b.name || ''));
   }
@@ -1864,17 +1796,22 @@
       if (it && n.textContent !== t) n.textContent = t;
     }
   }
-  function openCount() {
-    if (!S.canWrite || !S.section) return;
-    if (CT.section !== S.section) { CT.section = S.section; CT.vals = new Map(); CT.was = new Map(); }
+  function openCount(id) {
+    if (!S.canWrite) return;
+    const one = typeof id === 'string' && S.items.has(id) ? id : '';
+    if (!one && !S.section) return;
+    const key = one ? 'one:' + one : S.section;
+    if (CT.section !== key) { CT.section = key; CT.vals = new Map(); CT.was = new Map(); }
+    CT.one = one;
     CT.again = new Set();
-    for (const id of Array.from(CT.vals.keys())) if (!S.items.has(id)) { CT.vals.delete(id); CT.was.delete(id); }
-    $('#count-heading').textContent = CT.section === '__none' ? tr('Count: no section') : trf('Count section {0}', CT.section);
+    for (const k of Array.from(CT.vals.keys())) if (!S.items.has(k)) { CT.vals.delete(k); CT.was.delete(k); }
+    $('#count-heading').textContent = one ? tr('Count') : CT.section === '__none' ? tr('Count: no section') : trf('Count section {0}', CT.section);
     countRows();
     showErr($('#count-err'), '');
     busy($('#count-form'), false);
     openDialog($('#dlg-count'));
-    $('#count-heading').focus();
+    const box = one ? $('#count-rows').querySelector('.ct-qty') : null;
+    if (box) box.focus(); else $('#count-heading').focus();
   }
   $('#btn-count').addEventListener('click', openCount);
   $('#count-rows').addEventListener('input', ev => {
@@ -1888,12 +1825,13 @@
     }
     countBtn();
   });
-  // Enter goes on to the next material. It does not save the count.
+  // Enter goes on to the next material. It saves only where one material is being counted.
   $('#count-rows').addEventListener('keydown', ev => {
     if (ev.key !== 'Enter' || !ev.target.closest('.ct-qty')) return;
     ev.preventDefault();
     const all = Array.from($('#count-rows').querySelectorAll('.ct-qty')), next = all[all.indexOf(ev.target) + 1];
     if (next) next.focus();
+    else if (CT.one) $('#count-form').requestSubmit();
   });
   $('#count-form').addEventListener('submit', async ev => {
     ev.preventDefault();
@@ -1936,14 +1874,12 @@
 
   /* ---------- add / edit dialog ---------- */
 
-  function openItem(id, preCode) {
+  function openItem(id) {
     const it = id == null ? null : S.items.get(id);
     if (id != null && !it) return;
-    E.id = id; E.moveFrom = null; E.clashId = null; E.codeOnly = false; E.made = false;
+    E.id = id;
     E.was = it ? { received: num(it.received), used: num(it.used) } : null;
     const adding = !it;
-    $('#it-code').value = adding ? cleanCode(preCode) : (it.code || '');
-    $('#code-confirm').hidden = true;
     $('#item-heading').textContent = tr(adding ? 'Add material' : 'Edit material');
     $('#it-name').value = adding ? '' : (it.name || '');
     $('#it-type').value = adding ? (S.type && S.type !== '__none' ? S.type : '') : (it.type || '');
@@ -1962,7 +1898,6 @@
     closePickers();
     showErr($('#item-err'), '');
     busy($('#item-form'), false);
-    renderLabel();
     // On a touch screen, opening an existing material should not pop the keyboard.
     const quiet = TOUCH.matches && !adding;
     $('#item-heading').toggleAttribute('autofocus', quiet);
@@ -1977,8 +1912,7 @@
       received: $('#it-received').value.trim() === '' ? 0 : parseQty($('#it-received').value),
       used: adding || $('#it-used').value.trim() === '' ? 0 : parseQty($('#it-used').value),
       min: $('#it-min').value.trim() === '' ? null : parseQty($('#it-min').value),
-      reason: clean($('#it-reason').value),
-      code: cleanCode($('#it-code').value), moveFrom: null, was: adding ? null : E.was
+      reason: clean($('#it-reason').value), was: adding ? null : E.was
     };
     if (!f.name) { showErr(err, 'Give the material a name.'); $('#it-name').focus(); return; }
     if (!(f.received >= 0) || !(f.used >= 0)) { showErr(err, 'Quantities must be zero or more.'); return; }
@@ -1987,26 +1921,12 @@
     if (touched && f.used > f.received) { showErr(err, 'Used can\'t be more than received.'); $('#it-used').focus(); return; }
     if (f.min != null && !(f.min >= 0)) { showErr(err, 'The alert level must be zero or more.'); $('#it-min').focus(); return; }
     if (f.min === 0) f.min = null;
-    if (f.code.length > MAX_CODE) { showErr(err, trf('That QR code text is too long. Keep it under {0} characters.', MAX_CODE)); $('#it-code').focus(); return; }
-    const clash = itemByCode(f.code, E.id);
-    if (clash && E.moveFrom !== clash.id) {
-      showErr(err, '');
-      E.clashId = clash.id; E.codeOnly = false;
-      $('#code-confirm-text').textContent = trf('This QR code is already on {0}. Move it to this material?', clash.name || tr('another material'));
-      $('#code-confirm').hidden = false;
-      $('#code-move').focus();
-      return;
-    }
-    if (clash) f.moveFrom = clash.id;
-    $('#code-confirm').hidden = true;
     showErr(err, '');
     busy(form, true);
     try {
-      const savedId = await saveItem(E.id, f);
-      const showLabel = adding && E.made && f.code !== '' && savedId != null;
+      await saveItem(E.id, f);
       closeDialog($('#dlg-item'));
       toast(trf(adding ? 'Added {0}.' : 'Saved {0}.', f.name), S.lastQueued);
-      if (showLabel) openItem(savedId);     // a code made for a new material: show its label now that it is saved
     } catch (e) {
       showErr(err, explain(e));
     } finally {
@@ -2014,13 +1934,6 @@
     }
   }
   $('#item-form').addEventListener('submit', ev => { ev.preventDefault(); submitItem(); });
-  $('#code-move').addEventListener('click', () => { E.moveFrom = E.clashId; if (E.codeOnly) saveCodeNow(); else submitItem(); });
-  $('#code-keep').addEventListener('click', () => {
-    const it = E.id == null ? null : S.items.get(E.id);
-    $('#it-code').value = it ? (it.code || '') : '';
-    codeFieldChanged();
-    $('#it-code').focus();
-  });
   $('#item-delete').addEventListener('click', () => { $('#item-confirm').hidden = false; $('#item-delete-no').focus(); });
   $('#item-delete-no').addEventListener('click', () => { $('#item-confirm').hidden = true; });
   $('#item-delete-yes').addEventListener('click', async () => {
@@ -2050,32 +1963,6 @@
   }
 
   /* ---------- QR codes: read from a photo ---------- */
-
-  // Hosted pages can't open a live camera view, so a scan is a photo: the file input opens the camera on phones and tablets.
-  // Some labels hold this page's address with the code after the #: keep only the code.
-  function cleanCode(s) {
-    const v = String(s == null ? '' : s).trim();
-    const m = /^https:\/\/claude\.ai\/artifact\/[^\s#?]+#([A-Za-z0-9-]+)$/i.exec(v);
-    return m ? m[1] : v;
-  }
-  function itemByCode(code, exceptId) {
-    if (!code) return null;
-    const want = code.toLowerCase();
-    for (const it of S.items.values()) if (it.id !== exceptId && String(it.code || '').toLowerCase() === want) return it;
-    return null;
-  }
-  function newCode() {
-    const abc = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // no 0/O or 1/I, so a code can be read aloud
-    const buf = new Uint32Array(6);
-    for (let tries = 0; tries < 40; tries++) {
-      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(buf);
-      else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 4294967296);
-      let s = 'MAG-';
-      for (let i = 0; i < buf.length; i++) s += abc[buf[i] % abc.length];
-      if (!itemByCode(s)) return s;
-    }
-    return 'MAG-' + Date.now().toString(36).toUpperCase();
-  }
 
   async function loadPicture(file) {
     if (typeof createImageBitmap === 'function') {
@@ -2128,14 +2015,11 @@
   /* ---------- QR codes: scan dialog ---------- */
 
   function scanShow(which) {
-    for (const k of ['start', 'busy', 'found', 'unknown']) $('#scan-' + k).hidden = k !== which;
-    $('#scan-again').hidden = which === 'start' || which === 'busy';
+    for (const k of ['start', 'busy']) $('#scan-' + k).hidden = k !== which;
     if (which === 'start') resumeLive(); else stopLive();
   }
   function scanReset(msg) {
     Q.run++;
-    Q.code = ''; Q.confirmId = null;
-    $('#scan-heading').textContent = tr(Q.mode === 'field' ? 'Scan a code for this material' : 'Scan a QR code');
     $('#scan-text').value = '';
     showErr($('#scan-err'), msg || '');
     scanShow('start');
@@ -2143,13 +2027,11 @@
   function openCamera() {
     try { $('#scan-cam').click(); } catch (e) { /* the buttons in the dialog still work */ }
   }
-  function openScan(mode, quiet) {
-    Q.mode = mode === 'field' ? 'field' : 'lookup';
-    Q.quiet = !!quiet;
+  function openScan() {
     scanReset('');
     openDialog($('#dlg-scan'));
     $('#scan-heading').focus();
-    if (quiet || !TOUCH.matches) return;
+    if (!TOUCH.matches) return;
     // On a phone or tablet the camera opens right away and reads the code as soon as it is in view.
     // Where the browser has no live camera for this page, the phone's own camera takes a photo.
     if (liveOK()) resumeLive(); else openCamera();
@@ -2175,7 +2057,7 @@
     $('#scan-take').hidden = false;
   }
   function resumeLive() {
-    if (!TOUCH.matches || Q.quiet || !liveOK()) return;
+    if (!TOUCH.matches || !liveOK()) return;
     if (!$('#dlg-scan').open || $('#scan-start').hidden || document.visibilityState === 'hidden') return;
     startLive();
   }
@@ -2227,7 +2109,9 @@
         } catch (e) { /* try the next frame */ }
       }
       if (LIVE.stream !== stream) return;
-      if (code && cleanCode(code)) { Q.run++; stopLive(); gotCode(code); return; }
+      if (code && areaOf(code)) { Q.run++; stopLive(); gotCode(code); return; }
+      // Any other code in view is named once and the camera keeps looking.
+      if (code && code.trim() && $('#scan-err').hidden) showErr($('#scan-err'), 'That is not a section code.');
       tickLive();
     }, 140);
   }
@@ -2249,32 +2133,31 @@
     gotCode(code);
   }
   function gotCode(raw) {
-    const code = cleanCode(raw);
-    if (!code) { showErr($('#scan-err'), 'Type the code first.'); scanShow('start'); return; }
-    if (code.length > MAX_CODE) { showErr($('#scan-err'), 'That code holds more text than a material tag can use.'); scanShow('start'); return; }
-    if (Q.mode === 'field') {
-      closeDialog($('#dlg-scan'));
-      $('#it-code').value = code;
-      codeFieldChanged();
-      if (E.id != null) saveCodeNow();
-      return;
-    }
+    const code = String(raw == null ? '' : raw).trim();
+    if (!code) { showErr($('#scan-err'), 'Type the section first.'); scanShow('start'); return; }
     const area = areaOf(code);
     if (area) { openArea(area); return; }
-    const it = itemByCode(code);
-    if (it) showFound(it.id); else showUnknown(code);
+    showErr($('#scan-err'), 'That is not a section code.');
+    scanShow('start');
   }
 
   /* ---------- QR codes: one for a section of the yard ----------
      A section's label holds AREA: and the section's name. Scanning it opens the inventory on that section, where
-     what is there is issued, received and added, so a label on every material is not needed. */
-  function areaOf(code) { const m = /^AREA:\s*(\S.*)$/i.exec(String(code || '')); return m ? up(m[1]) : ''; }
+     what is there is counted, issued, received and added. Materials carry no code of their own.
+     A section's name typed as it stands opens it too. */
+  function areaOf(code) {
+    const v = String(code == null ? '' : code).trim(), m = /^AREA:\s*(\S.*)$/i.exec(v);
+    if (m) return up(m[1]);
+    const want = up(v);
+    if (want) for (const it of S.items.values()) if (up(it.section) === want) return want;
+    return '';
+  }
   function openArea(name) {
     const want = up(name);
     let sec = want;
     for (const it of S.items.values()) if (up(it.section) === want) { sec = it.section; break; }
     closeDialog($('#dlg-scan'));
-    S.q = ''; $('#q').value = ''; S.type = ''; S.status = 'all'; S.noCode = false;
+    S.q = ''; $('#q').value = ''; S.type = ''; S.status = 'all';
     S.section = sec; S.area = sec;
     window.scrollTo(0, 0);
     setView('inventory', true);
@@ -2357,75 +2240,7 @@
     }, 'image/png');
   });
 
-  function showFound(id) {
-    const it = S.items.get(id);
-    if (!it) { scanReset('That material is no longer in the inventory.'); return; }
-    const a = avail(it), st = statusOf(it);
-    $('#scan-heading').textContent = tr('Material found');
-    const card = $('#found-card');
-    card.dataset.status = st;
-    card.replaceChildren(
-      el('p', { class: 'found-name', text: it.name || 'Unnamed material' }),
-      el('span', { class: 'sub', text: [it.type || tr('No type'), it.section ? trf('Section {0}', it.section) : ''].filter(Boolean).join(' · ') }),
-      el('div', { class: 'found-qty' }, [
-        el('strong', { text: fmt(a) }),
-        el('span', { class: 'unit', text: trf('{0} available', tr(it.unit || '')).trim() }),
-        st === 'out' ? el('span', { class: 'pill out', text: 'Out of stock' }) : st === 'low' ? el('span', { class: 'pill low', text: 'Low' }) : null
-      ])
-    );
-    const acts = $('#found-actions');
-    acts.replaceChildren();
-    if (S.canWrite && S.db) {
-      acts.append(
-        el('button', { type: 'button', class: 'btn primary big', 'data-found': 'issue', 'data-id': id, disabled: a <= 0, text: 'Issue' }),
-        el('button', { type: 'button', class: 'btn big', 'data-found': 'receive', 'data-id': id, text: 'Receive' })
-      );
-      if (can('req_make')) acts.append(el('button', { type: 'button', class: 'btn big', 'data-found': 'request', 'data-id': id, text: 'Request' }));
-      acts.append(el('button', { type: 'button', class: 'btn big', 'data-found': 'edit', 'data-id': id, text: 'Edit' }));
-    } else if (can('req_make')) {
-      acts.append(el('button', { type: 'button', class: 'btn primary big', 'data-found': 'request', 'data-id': id, text: 'Request' }));
-    }
-    scanShow('found');
-  }
-  function showUnknown(code) {
-    Q.code = code; Q.confirmId = null;
-    const can = S.canWrite && !!S.db;
-    $('#scan-heading').textContent = tr('New code');
-    $('#unknown-code').textContent = code;
-    $('#unknown-hint').textContent = tr('This code is not on a material yet.');
-    $('#assign-box').hidden = !can;
-    $('#assign-q').value = '';
-    showErr($('#assign-err'), '');
-    renderAssignList();
-    scanShow('unknown');
-  }
-  function renderAssignList() {
-    let arr = Array.from(S.items.values());
-    const found = seekItems(arr, $('#assign-q').value);
-    if (found) arr = arr.filter(it => found.has(it.id));
-    // materials that still need a code come first
-    arr.sort((a, b) => (a.code ? 1 : 0) - (b.code ? 1 : 0) || collator.compare(a.name || '', b.name || ''));
-    if (found) arr.sort((a, b) => found.get(b.id) - found.get(a.id));
-    const total = arr.length, shown = arr.slice(0, 8);
-    const box = $('#assign-list');
-    box.replaceChildren(...shown.map(it => {
-      if (Q.confirmId === it.id) {
-        return el('div', { class: 'confirm' }, [
-          el('p', { text: trf('{0} already has a QR code. Replace it with this one?', it.name || tr('This material')) }),
-          el('button', { type: 'button', class: 'btn danger', 'data-assign': it.id, 'data-sure': '1', text: 'Replace code' }),
-          el('button', { type: 'button', class: 'btn', 'data-assign-cancel': '1', text: 'Keep it' })
-        ]);
-      }
-      return el('button', { type: 'button', class: 'pick-item', 'data-assign': it.id }, [
-        el('strong', { text: it.name || 'Unnamed material' }),
-        el('span', { text: [it.type || tr('No type'), it.section ? trf('Section {0}', it.section) : '', it.code ? tr('Already has a QR code') : ''].filter(Boolean).join(' · ') })
-      ]);
-    }));
-    if (!total) box.append(el('p', { class: 'pick-note', text: 'No materials match that search.' }));
-    else if (total > shown.length) box.append(el('p', { class: 'pick-note', text: trf('Showing {0} of {1}.', shown.length, fmt(total)) }));
-  }
-
-  for (const b of document.querySelectorAll('[data-scan]')) b.addEventListener('click', () => openScan('lookup'));
+  for (const b of document.querySelectorAll('[data-scan]')) b.addEventListener('click', () => openScan());
   $('#scan-take').addEventListener('click', openCamera);
   $('#scan-pick').addEventListener('click', () => { try { $('#scan-file').click(); } catch (e) { /* nothing to open */ } });
   for (const id of ['#scan-cam', '#scan-file']) {
@@ -2436,50 +2251,18 @@
     });
   }
   $('#scan-manual').addEventListener('submit', ev => { ev.preventDefault(); Q.run++; gotCode($('#scan-text').value); });
-  $('#scan-again').addEventListener('click', () => { Q.quiet = false; scanReset(''); if (TOUCH.matches && !liveOK()) openCamera(); });
   $('#dlg-scan').addEventListener('close', () => { Q.run++; stopLive(); });
-  $('#found-actions').addEventListener('click', ev => {
-    const b = ev.target.closest('[data-found]');
-    if (!b || b.disabled) return;
-    closeDialog($('#dlg-scan'));
-    if (b.dataset.found === 'edit') openItem(b.dataset.id);
-    else if (b.dataset.found === 'request') openList(S.items.get(b.dataset.id));
-    else openTxn(b.dataset.id, b.dataset.found);
-  });
-  $('#assign-q').addEventListener('input', () => { Q.confirmId = null; renderAssignList(); });
-  $('#assign-new').addEventListener('click', () => { const code = Q.code; closeDialog($('#dlg-scan')); openItem(null, code); });
-  $('#assign-list').addEventListener('click', async ev => {
-    if (ev.target.closest('[data-assign-cancel]')) { Q.confirmId = null; renderAssignList(); return; }
-    const b = ev.target.closest('[data-assign]');
-    if (!b || b.disabled) return;
-    const id = b.dataset.assign, it = S.items.get(id), code = Q.code;
-    if (!it || !code) return;
-    if (it.code && !b.dataset.sure) { Q.confirmId = id; renderAssignList(); return; }
-    const other = itemByCode(code, id);
-    if (other) { showErr($('#assign-err'), trf('That code was just put on {0}.', other.name || tr('another material'))); return; }
-    showErr($('#assign-err'), '');
-    for (const x of $('#assign-list').querySelectorAll('button')) x.disabled = true;
-    try {
-      await setCode(id, code);
-      toast(trf('QR code assigned to {0}.', it.name || tr('the material')));
-      if ($('#dlg-scan').open) showFound(id);
-    } catch (e) {
-      Q.confirmId = null;
-      renderAssignList();
-      showErr($('#assign-err'), explain(e));
-    }
-  });
 
-  /* ---------- QR codes: the code field and printable label in the edit dialog ---------- */
+  /* ---------- QR codes: the printable section label ---------- */
 
   const FONT_LABEL = '"Barlow", "Segoe UI", Arial, sans-serif';
   const FONT_MONO = 'ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace';
-  let labelLogo = null, labelLogoAsked = false, labelTimer = 0;
+  let labelLogo = null, labelLogoAsked = false;
   function askLabelLogo() {
     if (labelLogoAsked) return;
     labelLogoAsked = true;
     const img = new Image();
-    img.onload = () => { labelLogo = img; if ($('#dlg-item').open) renderLabel(); if ($('#dlg-area').open) renderAreaLabel(); };
+    img.onload = () => { labelLogo = img; if ($('#dlg-area').open) renderAreaLabel(); };
     img.src = 'assets/magnum-logo-horizontal-blue.png';
   }
   function qrOf(text) {
@@ -2575,86 +2358,12 @@
     ctx.fillText(fitText(ctx, code, maxW), x, codeTop);
     return c;
   }
-  function storedCode() {
-    const it = E.id == null ? null : S.items.get(E.id);
-    return it ? cleanCode(it.code) : '';
-  }
-  function renderLabel() {
-    const code = cleanCode($('#it-code').value), box = $('#label-box');
-    $('#it-code-new').hidden = code !== '';
-    E.label = null;
-    // The label only shows for a code already saved on this material, so a label on screen always scans.
-    if (!code || code !== storedCode()) { box.hidden = true; return; }
-    askLabelLogo();
-    const section = up($('#it-section').value);
-    const c = drawLabel(code, up($('#it-name').value) || 'MATERIAL', [up($('#it-type').value), section ? trf('SECTION {0}', section) : ''].filter(Boolean).join(' · '));
-    if (!c) { box.hidden = true; return; }
-    E.label = c;
-    $('#label-img').src = c.toDataURL('image/png');
-    $('#label-save').hidden = !S.downloads;
-    box.hidden = false;
-  }
-  function codeFieldChanged() {
-    E.moveFrom = null; E.codeOnly = false;
-    $('#code-confirm').hidden = true;
-    renderLabel();
-  }
-  // A code made or scanned for a material already in the inventory is saved on it straight away.
-  async function saveCodeNow() {
-    const id = E.id, form = $('#item-form'), err = $('#item-err');
-    const code = cleanCode($('#it-code').value);
-    if (id == null || !code || code === storedCode()) return;
-    if (code.length > MAX_CODE) { showErr(err, trf('That QR code text is too long. Keep it under {0} characters.', MAX_CODE)); return; }
-    const clash = itemByCode(code, id);
-    if (clash && E.moveFrom !== clash.id) {
-      showErr(err, '');
-      E.clashId = clash.id; E.codeOnly = true;
-      $('#code-confirm-text').textContent = trf('This QR code is already on {0}. Move it to this material?', clash.name || tr('another material'));
-      $('#code-confirm').hidden = false;
-      $('#code-move').focus();
-      return;
-    }
-    $('#code-confirm').hidden = true;
-    showErr(err, '');
-    busy(form, true);
-    try {
-      if (clash) await clearCode(clash.id);
-      await setCode(id, code);
-      toast('QR code saved.');
-    } catch (e) {
-      showErr(err, explain(e));
-    } finally {
-      busy(form, false);
-      if (E.id === id && $('#dlg-item').open) { E.moveFrom = null; E.codeOnly = false; renderLabel(); }
-    }
-  }
-  function labelSoon() { clearTimeout(labelTimer); labelTimer = setTimeout(renderLabel, 200); }
-  $('#it-code').addEventListener('input', () => { E.moveFrom = null; $('#code-confirm').hidden = true; labelSoon(); });
   // A new material picked from the takeoff names brings its type and unit with it. Any other new name gets its unit from what it is.
   $('#it-name').addEventListener('input', () => {
     if (E.id != null) return;
     const c = catalogByName($('#it-name').value);
     if (c && c.type) $('#it-type').value = c.type;
     unitAuto($('#it-unit'), $('#it-name').value, c);
-  });
-  for (const id of ['#it-name', '#it-type', '#it-section']) $(id).addEventListener('input', labelSoon);
-  $('#it-code-scan').addEventListener('click', () => openScan('field'));
-  $('#it-code-new').addEventListener('click', () => {
-    $('#it-code').value = newCode();
-    codeFieldChanged();
-    if (E.id == null) E.made = true; else saveCodeNow();
-  });
-  $('#label-save').addEventListener('click', () => {
-    if (!E.label || !S.downloads) return;
-    const base = (up($('#it-name').value) || 'material').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'material';
-    E.label.toBlob(async blob => {
-      if (!blob) { toast('The label could not be made.'); return; }
-      try {
-        await S.downloads.save({ filename: 'qr-label-' + base + '.png', data: blob });
-      } catch (e) {
-        if (!e || e.code !== 'declined') toast('The label could not be saved from this view.');
-      }
-    }, 'image/png');
   });
 
   /* ---------- export ---------- */
@@ -3437,7 +3146,7 @@
     $('#gate-name').value = '';
     S.view = homeView(); S.viewSet = true;     // whoever signs in opens on their own work, not where the last person was
     // Keep the address in step with the tab on screen, or the link to the tab named in the address would do nothing.
-    try { if (!S.pendingCode && location.hash !== '#' + S.view) history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
+    try { if (location.hash !== '#' + S.view) history.replaceState(null, '', '#' + S.view); } catch (e) { /* the address is a convenience */ }
     schedule();
     syncNow();
     poll();
@@ -3465,17 +3174,17 @@
     RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; LM.lines = []; LM.id = ''; DV.id = ''; DV.run++;
     $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #found-card, #found-actions, #ls-lines, #rv-lines, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
     for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #deliv-count, #fill-item, #fill-have, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
     delete $('#site-input').dataset.sig;
     delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
-    T.last = null; CT.section = ''; CT.vals = new Map(); CT.was = new Map(); CT.again = new Set();
+    T.last = null; CT.section = ''; CT.one = ''; CT.vals = new Map(); CT.was = new Map(); CT.again = new Set();
     for (const id of ['#txn-area', '#txn-cost', '#fl-area', '#fl-cost', '#area-list', '#cost-list', '#count-rows']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
     for (const id of ['#it-unit', '#rq-unit', '#ln-unit', '#ls-unit', '#rv-unit']) unitReset($(id), '', '');     // a unit of the last person's own does not stay in the box
-    S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false; S.logKind = '';
+    S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.logKind = '';
     S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.planOpen.clear(); S.usersErr = '';
     S.actTab = 'log'; S.dvQ = ''; S.area = ''; S.dvOpen.clear();
     $('#q').value = ''; $('#log-q').value = ''; $('#dv-q').value = '';
@@ -5991,7 +5700,7 @@
   });
   $('#count-line').addEventListener('click', ev => {
     if (!ev.target.closest('#clear-filters')) return;
-    S.q = ''; S.type = ''; S.section = ''; S.status = 'all'; S.noCode = false;
+    S.q = ''; S.type = ''; S.section = ''; S.status = 'all';
     $('#q').value = '';
     schedule();
   });
@@ -6000,6 +5709,7 @@
     if (!b || b.disabled) return;
     if (b.dataset.act === 'edit') openItem(b.dataset.id);
     else if (b.dataset.act === 'request') openList(S.items.get(b.dataset.id));
+    else if (b.dataset.act === 'count') openCount(b.dataset.id);
     else openTxn(b.dataset.id, b.dataset.act);
   });
   $('#btn-add').addEventListener('click', () => openItem(null));
@@ -6027,11 +5737,7 @@
       setView(next, true);
     });
   }
-  window.addEventListener('hashchange', () => {
-    const code = codeInHash();
-    if (code) { S.pendingCode = code; openPending(); return; }
-    setView(location.hash.slice(1), false);
-  });
+  window.addEventListener('hashchange', () => { setView(location.hash.slice(1), false); });
   CARDS.addEventListener('change', schedule);
   function setLang(next) {
     LANG = next === 'es' ? 'es' : 'en';
@@ -6129,7 +5835,6 @@
   keepShell();
 
   if (VIEWS.indexOf(location.hash.slice(1)) >= 0) { S.view = location.hash.slice(1); S.viewSet = true; }
-  S.pendingCode = codeInHash();
   $('#gate-lang').textContent = LANG === 'es' ? 'English' : 'Español';
   $('#gate-lang').lang = LANG === 'es' ? 'en' : 'es';
   start();
