@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261214.201007">
+<meta name="mm-version" content="20261214.212318">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261214.201007"></script>
+<script defer src="config.js?v=20261214.212318"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -600,6 +600,10 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 .ls-row .unit, .rv-row .unit { min-width: 2.4em; font-size: 12px; font-weight: 600; color: var(--muted); }
 .rv-tick { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .rv-amt { font-weight: 700; text-align: right; }
+.rv-sec { width: 100%; max-width: 200px; min-height: 36px; margin-top: 2px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); text-transform: uppercase; }
+.rv-sec::placeholder { text-transform: none; }
+.req-main .rv-check { justify-self: start; margin-top: 2px; font-size: 11px; }
+#rv-extra { max-height: 62vh; }
 .d-none { margin: 0; padding: 14px 10px; text-align: center; font-size: 14px; color: var(--muted); }
 .entry { display: grid; grid-template-columns: minmax(0, 1fr) 86px 96px; gap: 8px; align-items: end; }
 .entry .f { display: grid; gap: 4px; min-width: 0; }
@@ -1154,7 +1158,7 @@ button.req.dv:hover { background: var(--surface-2); }
     <div class="toolbar stick">
       <div class="search">
         <label class="sr" for="dv-q">Search deliveries</label>
-        <input id="dv-q" type="search" placeholder="Search vendor, PO, person or material" autocomplete="off" enterkeyhint="search">
+        <input id="dv-q" type="search" placeholder="Search vendor, PO, invoice, person or material" autocomplete="off" enterkeyhint="search">
       </div>
       <div class="sel">
         <label class="sr" for="dv-group">Group by</label>
@@ -1685,16 +1689,21 @@ button.req.dv:hover { background: var(--surface-2); }
     <div class="scan-actions">
       <button type="button" class="btn primary" id="rv-shoot">Take picture</button>
       <button type="button" class="btn" id="rv-pick">Add from photos</button>
+      <button type="button" class="btn" id="rv-read" hidden>Read invoice</button>
     </div>
     <div class="pics" id="rv-pics"></div>
     <div class="fields">
-      <div class="f">
+      <div class="f wide">
         <label for="rv-vendor">Vendor</label>
         <input id="rv-vendor" type="text" list="vendor-list" maxlength="80" autocomplete="off">
       </div>
       <div class="f">
         <label for="rv-po">PO number</label>
         <input id="rv-po" type="text" maxlength="60" autocomplete="off">
+      </div>
+      <div class="f">
+        <label for="rv-invoice">Invoice number</label>
+        <input id="rv-invoice" type="text" maxlength="60" autocomplete="off">
       </div>
       <div class="f">
         <label for="rv-signed">Signed for by</label>
@@ -2025,8 +2034,8 @@ button.req.dv:hover { background: var(--surface-2); }
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="print-sheet" aria-hidden="true"></div>
 
-<script defer src="outbox.js?v=20261214.201007"></script>
-<script defer src="catalog.js?v=20261214.201007"></script>
-<script defer src="app.js?v=20261214.201007"></script>
+<script defer src="outbox.js?v=20261214.212318"></script>
+<script defer src="catalog.js?v=20261214.212318"></script>
+<script defer src="app.js?v=20261214.212318"></script>
 </body>
 </html>

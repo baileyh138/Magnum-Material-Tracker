@@ -348,7 +348,14 @@
     'Enter who signed for it.': 'Escribe quién firmó de recibido.', 'Enter how much came of {0}.': 'Escribe cuánto llegó de {0}.',
     'Add a picture or tick what came.': 'Agrega una foto o marca lo que llegó.', 'Delivery saved.': 'Entrega guardada.',
     'Activity or deliveries': 'Actividad o entregas', 'Search deliveries': 'Buscar entregas',
-    'Search vendor, PO, person or material': 'Buscar proveedor, OC, persona o material',
+    'Search vendor, PO, invoice, person or material': 'Buscar proveedor, OC, factura, persona o material',
+    'Read invoice': 'Leer factura', 'Reading': 'Leyendo', 'Invoice number': 'Número de factura', 'Invoice {0}': 'Factura {0}', 'Check': 'Revisar',
+    'No lines were found in the pictures.': 'No se encontraron líneas en las fotos.',
+    'Invoice reading is not set up.': 'La lectura de facturas no está configurada.',
+    'Invoice reading has reached its limit for now. Enter the lines by hand.': 'La lectura de facturas llegó a su límite por ahora. Escribe las líneas a mano.',
+    'The reader is busy. Try again in a minute.': 'El lector está ocupado. Intenta de nuevo en un minuto.',
+    'The invoice could not be read. Enter the lines by hand.': 'No se pudo leer la factura. Escribe las líneas a mano.',
+    'No service. The invoice was not read.': 'Sin servicio. No se leyó la factura.',
     '{0} more': '{0} más', 'Signed by {0}': 'Firmó {0}', '{0} picture': '{0} foto', '{0} pictures': '{0} fotos',
     'Loading deliveries': 'Cargando entregas', 'No deliveries match': 'Ninguna entrega coincide', 'No deliveries yet': 'Aún no hay entregas',
     '{0} delivery.': '{0} entrega.', '{0} deliveries.': '{0} entregas.', 'Showing {0} of {1} deliveries.': 'Mostrando {0} de {1} entregas.',
@@ -538,6 +545,10 @@
     if (code === 'short') return trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info && e.info.on), tr((e.info && e.info.unit) || ''));
     if (code === 'duplicate') return 'This was already asked for.';
     if (code === 'lost') return 'The picture is no longer on this phone.';
+    if (code === 'read_off') return 'Invoice reading is not set up.';
+    if (code === 'read_limit') return 'Invoice reading has reached its limit for now. Enter the lines by hand.';
+    if (code === 'read_busy') return 'The reader is busy. Try again in a minute.';
+    if (code === 'read_failed') return 'The invoice could not be read. Enter the lines by hand.';
     if (code === 'moved') {
       const s = (e.info && Array.isArray(e.info.skipped) && e.info.skipped) || [];
       return s.length === 1 ? trf('{0} moved since it was counted. Count it again.', (s[0] && s[0].name) || tr('The material'))
@@ -787,7 +798,7 @@
     },
     mm_delivery_save(V, a, o) {
       const d = a.p_data || {}, by = S.me ? S.me.name : '', cur = V.deliveries.get(a.p_id);
-      const head = { at: num(d.at) || o.at, vendor: d.vendor || '', po: d.po || '', signedBy: d.signedBy || '', note: d.note || '' };
+      const head = { at: num(d.at) || o.at, vendor: d.vendor || '', po: d.po || '', invoice: d.invoice || '', signedBy: d.signedBy || '', note: d.note || '' };
       if (cur) { V.deliveries.set(a.p_id, Object.assign({}, cur, head)); return; }      // already counted: only its heading changes
       const lines = [];
       for (const x of d.lines || []) {
@@ -799,9 +810,10 @@
         let item = x.itemId || (r ? r.itemId : '') || '';
         if (kind === 'material') {
           const it = (item && V.items.get(item)) || sameName(V.items, name);
-          if (it) { V.items.set(it.id, Object.assign({}, it, { received: round4(num(it.received) + q) })); item = it.id; }
+          // where it was put is kept for a material this adds to the yard, and for one that had no section yet
+          if (it) { V.items.set(it.id, Object.assign({}, it, { received: round4(num(it.received) + q), section: it.section || x.section || '' })); item = it.id; }
           else if (x.newItemId) {
-            V.items.set(x.newItemId, { id: x.newItemId, name: name, type: x.type || '', unit: unit, section: '', received: q, used: 0, min: null, code: '', wait: true });
+            V.items.set(x.newItemId, { id: x.newItemId, name: name, type: x.type || '', unit: unit, section: x.section || '', received: q, used: 0, min: null, code: '', wait: true });
             item = x.newItemId;
           }
         } else {
@@ -3001,9 +3013,9 @@
     };
     const stamp = ms => { const d = new Date(ms); return XL.serial(isoOf(ms)) + (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400; };
     const job = jobCode();
-    const HEADS = ['RECEIVED', 'VENDOR', 'PO', 'SIGNED BY', 'MATERIAL', 'QUANTITY', 'UNIT', 'REQUESTED BY', 'LOGGED BY', 'NOTES', 'PICTURES'];
+    const HEADS = ['RECEIVED', 'VENDOR', 'PO', 'INVOICE', 'SIGNED BY', 'MATERIAL', 'QUANTITY', 'UNIT', 'REQUESTED BY', 'LOGGED BY', 'NOTES', 'PICTURES'];
     const sh = B.sheet('Deliveries');
-    sh.cols = [21, 24, 14, 20, 44, 11, 10, 20, 20, 36, 10];
+    sh.cols = [21, 24, 14, 14, 20, 44, 11, 10, 20, 20, 36, 10];
     sh.row(0, 21); sh.set(0, 0, (job ? job + ' ' : '') + 'Deliveries ' + usDay(from) + ' to ' + usDay(to), st.title);
     const H = 2;
     sh.row(H, 30);
@@ -3016,18 +3028,19 @@
         sh.set(r, 0, stamp(d.at), st.when);
         sh.set(r, 1, d.vendor || '', st.text);
         sh.set(r, 2, d.po || '', st.text);
-        sh.set(r, 3, d.signedBy || '', st.text);
-        sh.set(r, 4, l ? l.name || '' : '', st.text);
-        sh.set(r, 5, l ? num(l.qty) : null, l ? wholeOr2(l.qty, st.whole, st.two) : st.whole);
-        sh.set(r, 6, l ? l.unit || '' : '', st.text);
-        sh.set(r, 7, q ? q.byName || '' : '', st.text);
-        sh.set(r, 8, d.byName || '', st.text);
-        sh.set(r, 9, d.note || '', st.wrap);
-        sh.set(r, 10, (pics.get(d.id) || []).length || null, st.whole);
+        sh.set(r, 3, d.invoice || '', st.text);
+        sh.set(r, 4, d.signedBy || '', st.text);
+        sh.set(r, 5, l ? l.name || '' : '', st.text);
+        sh.set(r, 6, l ? num(l.qty) : null, l ? wholeOr2(l.qty, st.whole, st.two) : st.whole);
+        sh.set(r, 7, l ? l.unit || '' : '', st.text);
+        sh.set(r, 8, q ? q.byName || '' : '', st.text);
+        sh.set(r, 9, d.byName || '', st.text);
+        sh.set(r, 10, d.note || '', st.wrap);
+        sh.set(r, 11, (pics.get(d.id) || []).length || null, st.whole);
         r++;
       }
     }
-    sh.filter = [H, 0, r - 1, 10];
+    sh.filter = [H, 0, r - 1, 11];
     sh.freeze = [H + 1, 1];
     sh.landscape = true; sh.fitWidth = true; sh.titles = [H, H];
 
@@ -3222,10 +3235,10 @@
     for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
     forgetPhotos();
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
-    RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; LM.lines = []; LM.id = ''; DRAFT.who = null; DRAFT.d = null; DV.id = ''; DV.run++;
+    RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; RV.sec = new Map(); RV.flag = new Map(); RV.readGot = new Set(); LM.lines = []; LM.id = ''; DRAFT.who = null; DRAFT.d = null; DV.id = ''; DV.run++;
     $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-extra, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
     for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #deliv-count, #fill-item, #fill-have, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
@@ -5045,7 +5058,49 @@
   /* ---------- receiving a delivery: the paperwork, who signed, and what came ---------- */
 
   // got: the ordered lines ticked, with the amount typed for each. extra: what came that nobody had asked for.
-  const RV = { id: '', pics: [], got: new Map(), extra: [], kind: 'material' };
+  // sec: the section typed for an ordered line whose material has none yet. flag: what the reader saw for an ordered
+  // line. readGot: the ordered lines the reader ticked, which the next reading may change again.
+  const RV = { id: '', pics: [], got: new Map(), extra: [], kind: 'material', sec: new Map(), flag: new Map(), readGot: new Set() };
+  // The reader is a small server piece beside the database (functions/mm-read-invoice). It is off until its key is
+  // set there, so the app asks. What it said last is remembered, so the button is there at once the next time.
+  const READ = { on: kept('mm-read') === '1', asked: 0, busy: false };
+  function b64Of(buf) {
+    const u = new Uint8Array(buf);
+    let s = '';
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function readerUrl() { return String(CFG.url || '').replace(/\/+$/, '') + '/functions/v1/mm-read-invoice'; }
+  function showRead() {
+    const b = $('#rv-read');
+    b.hidden = !(READ.on && RV.pics.length > 0);
+    b.disabled = READ.busy;
+    b.textContent = tr(READ.busy ? 'Reading' : 'Read invoice');
+  }
+  async function askReader() {
+    if (typeof CFG.reader === 'function') { READ.on = true; return; }
+    if (!CFG.url || typeof CFG.transport === 'function' || Date.now() - READ.asked < 10 * 60 * 1000) return;
+    READ.asked = Date.now();
+    try {
+      const res = await fetch(readerUrl(), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      const out = res.ok ? await res.json() : null;
+      if (!res.ok && res.status !== 404) return;      // no answer worth keeping: what was known stands
+      READ.on = !!(out && out.ready === true);
+      keep('mm-read', READ.on ? '1' : '');
+    } catch (e) {
+      READ.asked = 0;
+    }
+  }
+  // A section box on a line: shown for material that the yard does not hold yet, or holds with no section.
+  function needsSection(kind, name, itemId) {
+    if (kind === 'equipment') return false;
+    const it = (itemId && S.items.get(itemId)) || itemByName(name || '');
+    return !(it && it.section);
+  }
+  function secInput(key, value, hidden) {
+    return el('input', { type: 'text', class: 'rv-sec', list: 'section-list', maxlength: '30', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false',
+      'aria-label': 'Section', placeholder: tr('Section'), 'data-sec': key, value: value || '', hidden: !!hidden });
+  }
   const PHOTOS = new Map();       // a picture's address in this page, by its id, for this visit
   function bytesOf(b64) {
     const s = atob(b64), u = new Uint8Array(s.length);
@@ -5104,12 +5159,15 @@
   function renderRecv() {
     const rows = recvRows(), shown = rows.slice(0, 60);
     $('#rv-lines').replaceChildren(...shown.map(r => {
-      const left = Math.max(round4(num(r.qty) - num(r.got)), 0), on = RV.got.has(r.id);
+      const left = Math.max(round4(num(r.qty) - num(r.got)), 0), on = RV.got.has(r.id), flag = on ? RV.flag.get(r.id) : null;
       const sub = [trf('Ordered: {0}', amount(r)), r.po ? trf('PO {0}', r.po) : '', r.byName || ''];
       if (num(r.got) > 0) sub.push(trf('{0} of {1} received', fmt(r.got), fmt(r.qty)));
       return el('div', { class: 'rv-row', role: 'listitem' }, [
         el('input', { type: 'checkbox', class: 'rv-tick', 'data-id': r.id, checked: on, 'aria-label': r.name || '' }),
-        el('div', { class: 'req-main' }, [el('strong', { text: r.name || '' }), el('span', { text: sub.filter(Boolean).join(' · ') })]),
+        el('div', { class: 'req-main' }, [el('strong', { text: r.name || '' }), el('span', { text: sub.filter(Boolean).join(' · ') }),
+          flag && flag.printed ? el('span', { class: 'rv-said' }, document.createTextNode(flag.printed)) : null,
+          flag && flag.check ? el('span', { class: 'pill low rv-check', text: 'Check' }) : null,
+          needsSection(r.kind, r.name, r.itemId) ? secInput('r:' + r.id, RV.sec.get(r.id), !on) : null]),
         el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', 'data-id': r.id, 'aria-label': 'Quantity',
           value: on ? RV.got.get(r.id) : String(left || num(r.qty)) }),
         el('span', { class: 'unit', text: r.unit || '' })
@@ -5120,8 +5178,11 @@
     $('#rv-more').hidden = rows.length <= shown.length;
     $('#rv-more').textContent = trf('{0} more', fmt(rows.length - shown.length));
     $('#rv-extra').replaceChildren(...RV.extra.map((x, i) => el('div', { class: 'ls-row', role: 'listitem' }, [
-      el('div', { class: 'req-main' }, [el('strong', { text: x.name }), x.kind === 'equipment' ? el('span', { text: 'Equipment' }) : null]),
-      el('span', { class: 'num rv-amt', text: fmt(x.qty) }),
+      el('div', { class: 'req-main' }, [el('strong', { text: x.name }), x.kind === 'equipment' ? el('span', { text: 'Equipment' }) : null,
+        x.printed ? el('span', {}, document.createTextNode(x.printed)) : null,
+        x.check ? el('span', { class: 'pill low rv-check', text: 'Check' }) : null,
+        needsSection(x.kind, x.name, x.itemId) ? secInput('x:' + i, x.section, false) : null]),
+      el('input', { type: 'number', class: 'num ls-qty rv-xqty', inputmode: 'decimal', min: '0', step: 'any', value: String(x.qty), 'data-i': i, 'aria-label': 'Quantity' }),
       el('span', { class: 'unit', text: x.unit || '' }),
       el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' })
     ])));
@@ -5129,6 +5190,79 @@
       el('img', { src: p.url, alt: trf('Picture {0}', String(i + 1)) }),
       el('button', { type: 'button', class: 'btn small', 'data-pic': i, 'aria-label': 'Remove', text: '×' })
     ])));
+    showRead();
+  }
+  // What the reader made of the pictures goes onto the form for the person to check: the vendor, PO and invoice
+  // number where those are still empty, a tick and an amount on each ordered line it found, and a line of its own for
+  // anything else. It replaces what an earlier reading put there and leaves alone what was entered by hand.
+  function applyRead(out) {
+    for (const id of RV.readGot) { RV.got.delete(id); RV.flag.delete(id); }
+    RV.readGot = new Set();
+    const before = new Map();
+    for (const x of RV.extra) if (x.read) before.set(up(x.name), x);
+    RV.extra = RV.extra.filter(x => !x.read);
+    for (const [id, key] of [['#rv-vendor', 'vendor'], ['#rv-po', 'po'], ['#rv-invoice', 'invoice']]) {
+      const v = clean(out[key]);
+      if (v && !$(id).value.trim()) $(id).value = v.slice(0, Number($(id).maxLength) > 0 ? Number($(id).maxLength) : 80);
+    }
+    for (const l of Array.isArray(out.lines) ? out.lines.slice(0, 150) : []) {
+      const qty = l ? parseQty(l.qty) : NaN, name = l ? up(l.name).slice(0, 140) : '';
+      if (!(qty > 0) || !name) continue;
+      const said = clean(l.printed).slice(0, 160), r = l.requestId ? S.requests.get(String(l.requestId)) : null;
+      if (r && r.status === 'ordered' && !tempId(r.id)) {
+        if (RV.got.has(r.id)) continue;      // ticked by hand: the person's amount stands
+        RV.got.set(r.id, String(qty)); RV.readGot.add(r.id); RV.flag.set(r.id, { printed: said, check: l.check === true });
+        continue;
+      }
+      // Not on order, or on a line this phone does not hold: a line of its own, tied to the yard material when there is one.
+      const kind = l.kind === 'equipment' ? 'equipment' : 'material';
+      const it = kind === 'equipment' ? null : (l.itemId && S.items.get(String(l.itemId))) || itemByName(name);
+      const cat = it || kind === 'equipment' ? null : catalogByName(name);
+      const old = before.get(up(it ? it.name : name));
+      RV.extra.push({ kind: kind, name: it ? it.name : name, qty: old && old.hand ? old.qty : qty, unit: unitName(it ? it.unit : l.unit) || 'EA', itemId: it ? it.id : '',
+        newItemId: it || kind === 'equipment' ? '' : (old && old.newItemId) || newItemId(), type: cat && cat.type ? cat.type : '',
+        read: true, printed: said, check: l.check === true && !(old && old.hand), hand: !!(old && old.hand), section: old ? old.section || '' : '' });
+    }
+    $('#rv-find').value = '';
+    renderRecv();
+    keepRecv();
+  }
+  async function readInvoice() {
+    if (READ.busy || !RV.pics.length || !can('recv')) return;
+    const err = $('#recv-err'), id = RV.id, mine = S.token;
+    READ.busy = true;
+    showRead();
+    showErr(err, '');
+    try {
+      const body = { token: mine, pages: RV.pics.slice(0, 8).map(p => b64Of(p.buf)) };
+      let out;
+      if (typeof CFG.reader === 'function') out = await CFG.reader(body);
+      else {
+        let res;
+        try {
+          res = await Promise.race([
+            fetch(readerUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }),
+            new Promise((ok, no) => setTimeout(() => no(failure('unavailable', 'timeout')), 120000))]);
+        } catch (e) {
+          throw failure('unavailable', String(e && e.message || e));
+        }
+        if (!res.ok) throw failure(res.status === 404 ? 'read_off' : 'unavailable');
+        out = await res.json();
+      }
+      if (out && typeof out.error === 'string') {
+        if (out.error === 'auth' && S.token === mine) signedOut('Your sign-in ended. Sign in again.');
+        throw failure(out.error);
+      }
+      if (S.token !== mine || RV.id !== id || !$('#dlg-recv').open) return;      // the form moved on while it was read
+      applyRead(out || {});
+      if (!out || !Array.isArray(out.lines) || !out.lines.length) showErr(err, 'No lines were found in the pictures.');
+    } catch (e) {
+      if (e && e.code === 'read_off') { READ.on = false; keep('mm-read', ''); }
+      if (S.token === mine && RV.id === id) showErr(err, e && e.code === 'unavailable' ? 'No service. The invoice was not read.' : explain(e));
+    } finally {
+      READ.busy = false;
+      showRead();
+    }
   }
   function setRecvKind(kind) {
     RV.kind = kind === 'equipment' ? 'equipment' : 'material';
@@ -5142,8 +5276,9 @@
   function keepRecv() {
     if (!STORE || !S.me || !RV.id) return;
     const d = { id: RV.id, got: Array.from(RV.got), extra: RV.extra, pics: RV.pics.map(p => ({ id: p.id, w: p.w, h: p.h })),
+      sec: Array.from(RV.sec), flag: Array.from(RV.flag), readGot: Array.from(RV.readGot), invoice: $('#rv-invoice').value,
       vendor: $('#rv-vendor').value, po: $('#rv-po').value, signed: $('#rv-signed').value, at: $('#rv-at').value, note: $('#rv-note').value };
-    const any = d.got.length || d.extra.length || d.pics.length || d.vendor.trim() || d.po.trim() || d.note.trim();
+    const any = d.got.length || d.extra.length || d.pics.length || d.vendor.trim() || d.po.trim() || d.invoice.trim() || d.note.trim();
     (any ? STORE.set(recvKey(), d) : STORE.del(recvKey())).catch(() => {});
   }
   function keepPic(p) { if (STORE) STORE.pixPut({ id: p.id, buf: p.buf, w: p.w, h: p.h }).catch(() => {}); }
@@ -5167,15 +5302,22 @@
     if (!S.me || S.me.id !== uid) { for (const p of pics) URL.revokeObjectURL(p.url); return; }
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
     RV.id = d ? d.id : uuid(); RV.pics = d ? pics : []; RV.got = new Map(); RV.extra = [];
+    RV.sec = new Map(); RV.flag = new Map(); RV.readGot = new Set();
     if (d) {
       for (const g of Array.isArray(d.got) ? d.got : []) {
         const r = Array.isArray(g) ? S.requests.get(String(g[0])) : null;
         if (r && r.status === 'ordered') RV.got.set(r.id, String(g[1] == null ? '' : g[1]));
       }
       RV.extra = (Array.isArray(d.extra) ? d.extra : []).filter(x => x && typeof x.name === 'string' && x.name && num(x.qty) > 0);
+      for (const s of Array.isArray(d.sec) ? d.sec : []) if (Array.isArray(s) && RV.got.has(String(s[0])) && typeof s[1] === 'string') RV.sec.set(String(s[0]), up(s[1]).slice(0, 30));
+      for (const f of Array.isArray(d.flag) ? d.flag : []) {
+        if (Array.isArray(f) && RV.got.has(String(f[0])) && f[1]) RV.flag.set(String(f[0]), { printed: clean(f[1].printed).slice(0, 160), check: f[1].check === true });
+      }
+      for (const g of Array.isArray(d.readGot) ? d.readGot : []) if (RV.got.has(String(g))) RV.readGot.add(String(g));
     }
     const now = new Date(), pad = n => String(n).padStart(2, '0'), txt = v => (d && typeof v === 'string' ? v : '');
     $('#rv-vendor').value = txt(d && d.vendor); $('#rv-po').value = txt(d && d.po); $('#rv-note').value = txt(d && d.note); $('#rv-find').value = '';
+    $('#rv-invoice').value = txt(d && d.invoice);
     $('#rv-signed').value = txt(d && d.signed) || (S.me ? S.me.name || '' : '');
     $('#rv-at').value = d && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d.at || '') ? d.at : today() + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
     $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind);
@@ -5186,6 +5328,7 @@
     busy($('#recv-form'), false);
     openDialog($('#dlg-recv'));
     $('#recv-heading').focus();
+    askReader().then(showRead);
   }
   async function addPics(input) {
     const files = Array.from(input.files || []);
@@ -5216,6 +5359,16 @@
   }
   $('#rv-shoot').addEventListener('click', () => $('#rv-cam').click());
   $('#rv-pick').addEventListener('click', () => $('#rv-file').click());
+  $('#rv-read').addEventListener('click', readInvoice);
+  // A section typed on a line, ordered or not. The box is on the line itself, so nothing is drawn again while typing.
+  $('#recv-form').addEventListener('input', ev => {
+    const b = ev.target.closest('.rv-sec');
+    if (!b) return;
+    const key = String(b.dataset.sec || ''), v = up(b.value).slice(0, 30);
+    if (key.indexOf('r:') === 0) { if (v) RV.sec.set(key.slice(2), v); else RV.sec.delete(key.slice(2)); }
+    else if (RV.extra[Number(key.slice(2))]) RV.extra[Number(key.slice(2))].section = v;
+    keepRecv();
+  });
   $('#rv-cam').addEventListener('change', ev => addPics(ev.target));
   $('#rv-file').addEventListener('change', ev => addPics(ev.target));
   $('#rv-pics').addEventListener('click', ev => {
@@ -5239,7 +5392,7 @@
   for (const id of ['#rv-name', '#rv-qty', '#rv-unit']) {
     $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.defaultPrevented) { ev.preventDefault(); addRecvExtra(); } });
   }
-  for (const id of ['#rv-find', '#rv-vendor', '#rv-po', '#rv-signed', '#rv-at', '#rv-note']) {
+  for (const id of ['#rv-find', '#rv-vendor', '#rv-po', '#rv-invoice', '#rv-signed', '#rv-at', '#rv-note']) {
     $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
     if (id !== '#rv-find') { $(id).addEventListener('input', keepRecv); $(id).addEventListener('change', keepRecv); }
   }
@@ -5252,19 +5405,47 @@
     renderRecv();
     keepRecv();
   });
+  // An amount changed by hand is the person's: the reader's mark comes off it, and a later reading leaves it alone.
+  $('#rv-extra').addEventListener('input', ev => {
+    const b = ev.target.closest('.rv-xqty'), x = b ? RV.extra[Number(b.dataset.i)] : null;
+    if (!x) return;
+    const q = parseQty(b.value);
+    if (q > 0) x.qty = q;
+    x.hand = true; x.check = false;
+    const mark = b.closest('.ls-row').querySelector('.rv-check');
+    if (mark) mark.remove();
+    keepRecv();
+  });
+  $('#rv-extra').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
+  function ownLine(row, id) {
+    RV.readGot.delete(id);
+    const f = RV.flag.get(id), mark = row.querySelector('.rv-check');
+    if (f) f.check = false;
+    if (mark) mark.remove();
+  }
   $('#rv-lines').addEventListener('change', ev => {
     const t = ev.target.closest('.rv-tick');
     if (!t) return;
-    const box = t.closest('.rv-row').querySelector('.rv-qty');
-    if (t.checked) RV.got.set(t.dataset.id, box.value); else RV.got.delete(t.dataset.id);
+    const row = t.closest('.rv-row'), box = row.querySelector('.rv-qty'), sec = row.querySelector('.rv-sec');
+    if (t.checked) RV.got.set(t.dataset.id, box.value);
+    else {
+      const said = row.querySelector('.rv-said');
+      RV.got.delete(t.dataset.id); RV.sec.delete(t.dataset.id); RV.flag.delete(t.dataset.id);
+      if (said) said.remove();
+    }
+    ownLine(row, t.dataset.id);
+    if (sec) { sec.hidden = !t.checked; if (!t.checked) sec.value = ''; }
     keepRecv();
   });
   $('#rv-lines').addEventListener('input', ev => {
     const b = ev.target.closest('.rv-qty');
     if (!b) return;
     // typing an amount ticks the line
+    const row = b.closest('.rv-row'), sec = row.querySelector('.rv-sec');
     RV.got.set(b.dataset.id, b.value);
-    b.closest('.rv-row').querySelector('.rv-tick').checked = true;
+    row.querySelector('.rv-tick').checked = true;
+    ownLine(row, b.dataset.id);
+    if (sec) sec.hidden = false;
     keepRecv();
   });
   $('#rv-lines').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
@@ -5280,20 +5461,29 @@
       if (!r) continue;
       if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', r.name || '')); return; }
       // its name goes along, so what came is still counted if the line is cut or filled before this is sent
-      lines.push({ requestId: Number(id), qty: q, kind: r.kind === 'equipment' ? 'equipment' : 'material', name: r.name || '', unit: r.unit || '', itemId: r.itemId || '' });
+      lines.push({ requestId: Number(id), qty: q, kind: r.kind === 'equipment' ? 'equipment' : 'material', name: r.name || '', unit: r.unit || '', itemId: r.itemId || '',
+        section: r.kind === 'equipment' ? '' : RV.sec.get(id) || '' });
     }
-    for (const x of RV.extra) lines.push({ kind: x.kind, name: x.name, qty: x.qty, unit: x.unit, itemId: x.itemId, newItemId: x.newItemId, type: x.type });
+    for (const b of $('#rv-extra').querySelectorAll('.rv-xqty')) {
+      const x = RV.extra[Number(b.dataset.i)], q = parseQty(b.value);
+      if (!x) continue;
+      if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', x.name)); b.focus(); return; }
+      x.qty = q;
+    }
+    for (const x of RV.extra) lines.push({ kind: x.kind, name: x.name, qty: x.qty, unit: x.unit, itemId: x.itemId, newItemId: x.newItemId, type: x.type,
+      section: x.kind === 'equipment' ? '' : up(x.section || '').slice(0, 30) });
     if (!lines.length && !RV.pics.length) { showErr(err, 'Add a picture or tick what came.'); return; }
     let at = new Date($('#rv-at').value).getTime();
     if (!Number.isFinite(at)) at = Date.now();
     showErr(err, '');
     busy(form, true);
     try {
-      const data = { at: at, day: isoOf(at), vendor: vendor, po: po, signedBy: signed, note: clean($('#rv-note').value), photos: RV.pics.length, lines: lines };
+      const data = { at: at, day: isoOf(at), vendor: vendor, po: po, invoice: clean($('#rv-invoice').value), signedBy: signed, note: clean($('#rv-note').value),
+        photos: RV.pics.length, lines: lines };
       const more = RV.pics.map(p => ({ id: p.id, delivery: RV.id, buf: p.buf, w: p.w, h: p.h }));
       const out = await send('mm_delivery_save', { p_id: RV.id, p_data: data }, ['Delivery: {0}', vendor || po || fmtStamp(at)], more);
       for (const p of RV.pics) PHOTOS.set(p.id, p.url);      // already here: no need to read them back
-      RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = '';
+      RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; RV.sec = new Map(); RV.flag = new Map(); RV.readGot = new Set();
       if (STORE) STORE.del(recvKey()).catch(() => {});
       closeDialog($('#dlg-recv'));
       toast('Delivery saved.', out.queued);
@@ -5302,6 +5492,7 @@
       showErr(err, explain(e));
     } finally {
       busy(form, false);
+      showRead();
     }
   });
   $('#btn-recv').addEventListener('click', openRecv);
@@ -5321,7 +5512,8 @@
     return el('button', { type: 'button', class: 'req dv', 'data-deliv': d.id }, [
       el('span', { class: 'req-main' }, [
         el('strong', { text: d.vendor || (d.po ? trf('PO {0}', d.po) : 'Delivery') }),
-        el('span', { text: [fmtStamp(d.at), d.vendor && d.po ? trf('PO {0}', d.po) : '', d.signedBy ? trf('Signed by {0}', d.signedBy) : ''].filter(Boolean).join(' · ') }),
+        el('span', { text: [fmtStamp(d.at), d.vendor && d.po ? trf('PO {0}', d.po) : '', d.invoice ? trf('Invoice {0}', d.invoice) : '',
+          d.signedBy ? trf('Signed by {0}', d.signedBy) : ''].filter(Boolean).join(' · ') }),
         names.length ? el('span', { text: names.join(' · ') }) : null
       ]),
       el('span', { class: 'req-side' }, [
@@ -5341,7 +5533,8 @@
     const words = S.dvQ.trim().toLowerCase().split(/\s+/).filter(Boolean), g = dvGroup(), t = today();
     const all = Array.from(S.deliveries.values()).sort((a, b) => num(b.at) - num(a.at));
     const shown = !words.length ? all : all.filter(d => {
-      const hay = ((d.vendor || '') + ' ' + (d.po || '') + ' ' + (d.signedBy || '') + ' ' + (d.note || '') + ' ' + (d.lines || []).map(l => l.name).join(' ')).toLowerCase();
+      const hay = ((d.vendor || '') + ' ' + (d.po || '') + ' ' + (d.invoice || '') + ' ' + (d.signedBy || '') + ' ' + (d.byName || '') + ' ' + (d.note || '') + ' '
+        + (d.lines || []).map(l => l.name).join(' ')).toLowerCase();
       return words.every(w => hay.includes(w));
     });
     $('#dv-group').value = g;
@@ -5389,7 +5582,7 @@
     const run = ++DV.run;
     $('#deliv-heading').textContent = d.vendor || tr('Delivery');
     const meta = [
-      [tr('Received'), fmtStamp(d.at)], [tr('PO number'), d.po], [tr('Signed by'), d.signedBy], [tr('Logged by'), d.byName], [tr('Notes'), d.note]
+      [tr('Received'), fmtStamp(d.at)], [tr('PO number'), d.po], [tr('Invoice number'), d.invoice], [tr('Signed by'), d.signedBy], [tr('Logged by'), d.byName], [tr('Notes'), d.note]
     ].filter(m => m[1]);
     const body = [el('dl', { class: 'dv-meta' }, meta.map(m => [el('dt', {}, document.createTextNode(m[0])), el('dd', {}, document.createTextNode(m[1]))]).reduce((a, b) => a.concat(b), []))];
     if (d.wait) body.push(el('span', { class: 'pill s-wait', text: 'Waiting to send' }));
@@ -5456,7 +5649,26 @@
     openDialog($('#dlg-photo'));
   });
   $('#dlg-photo').addEventListener('click', ev => { if (!ev.target.closest('a')) closeDialog($('#dlg-photo')); });
-  $('#dv-q').addEventListener('input', ev => { S.dvQ = ev.target.value; schedule(); });
+  // What is typed is also looked for on the server, so a delivery of any age turns up, not only the last month's.
+  const DVFIND = { timer: 0, run: 0 };
+  function findDeliveries() {
+    clearTimeout(DVFIND.timer);
+    const q = S.dvQ.trim(), run = ++DVFIND.run;
+    if (q.length < 2 || !can('recv')) return;
+    DVFIND.timer = setTimeout(async () => {
+      const mine = S.token;
+      try {
+        const out = await call('mm_delivery_find', { p_q: q });
+        if (S.token !== mine || run !== DVFIND.run) return;
+        let n = 0;
+        for (const r of Array.isArray(out.rows) ? out.rows : []) {
+          if (r && r.id && !r.deleted && !BASE.deliveries.has(r.id)) { OLDER.deliveries.set(r.id, r); n++; }
+        }
+        if (n) { rebuild(); schedule(); }
+      } catch (e) { /* no service: what is on the phone is still searched */ }
+    }, 450);
+  }
+  $('#dv-q').addEventListener('input', ev => { S.dvQ = ev.target.value; schedule(); findDeliveries(); });
   $('#deliv-older').addEventListener('click', ev => loadOlder('deliveries', ev.currentTarget));
   $('#log-older').addEventListener('click', ev => loadOlder('log', ev.currentTarget));
   $('#act-seg').addEventListener('click', ev => {
@@ -6135,10 +6347,21 @@
   for (const kind of ['pointerdown', 'touchstart', 'keydown', 'input', 'wheel']) {
     document.addEventListener(kind, () => { UPDATE.activeAt = Date.now(); }, { capture: true, passive: true });
   }
-  // Mid-entry: a form is open, a sign-in is half typed, or the screen was touched in the last half minute.
+  // Something typed into a box on the page itself and not saved yet. A box that shows a saved value counts once it
+  // differs from it. The search boxes do not count: they hold nothing to lose.
+  function typedOnPage() {
+    for (const n of document.querySelectorAll('input, textarea')) {
+      if (/^(search|hidden|checkbox|radio|file|button|submit)$/.test(n.type) || n.closest('dialog, #gate')) continue;
+      if (n.dataset.sig !== undefined ? n.value !== n.dataset.sig : n.value.trim() !== '') return true;
+    }
+    return false;
+  }
+  // Mid-entry: a form is open, something is typed and not saved, a sign-in is half typed, or the screen was touched in
+  // the last half minute.
   function midEntry() {
     if (document.querySelector('dialog[open]')) return true;
     if (S.gate && ($('#gate-user').value || $('#gate-pass').value || $('#gate-name').value)) return true;
+    if (!S.gate && typedOnPage()) return true;
     return Date.now() - UPDATE.activeAt < 30 * 1000;
   }
   function takeUpdate() {
