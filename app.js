@@ -370,7 +370,12 @@
     'Yard count: {0} material': 'Conteo del patio: {0} material', 'Yard count: {0} materials': 'Conteo del patio: {0} materiales',
     '{0} moved since it was counted. Count it again.': '{0} se movió después de contarlo. Cuéntalo de nuevo.',
     '{0} materials moved since they were counted. Count them again.': '{0} materiales se movieron después de contarlos. Cuéntalos de nuevo.',
-    'Usage by cost code': 'Uso por código de costo', 'Nothing was issued in those dates.': 'No se entregó nada en esas fechas.', 'A list holds 400 names.': 'Una lista admite 400 nombres.'
+    'Usage by cost code': 'Uso por código de costo', 'Nothing was issued in those dates.': 'No se entregó nada en esas fechas.', 'A list holds 400 names.': 'Una lista admite 400 nombres.',
+    'Action items': 'Pendientes', 'To order': 'Por pedir', 'Late': 'Con retraso', 'Requested, not ordered': 'Solicitado, sin pedir',
+    'Not in the yard list': 'Fuera de la lista del patio', 'Cannot compare': 'No se puede comparar', 'Week of {0}': 'Semana del {0}',
+    'Needs {0}': 'Necesita {0}', 'Handed out: {0}': 'Entregado: {0}', 'Received: {0}': 'Recibido: {0}',
+    'Requested: {0}': 'Solicitado: {0}', 'Not requested': 'Sin solicitar', 'Counted differently': 'Se cuenta distinto',
+    'Print all sections': 'Imprimir todas las secciones', 'On list': 'En la lista', 'Add all': 'Agregar todo', 'Material list ({0})': 'Lista de material ({0})'
   };
   for (const k of Object.keys(ES_LISTS)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_LISTS[k];
 
@@ -1323,9 +1328,9 @@
         el('button', { type: 'button', class: 'btn small', 'data-act': 'receive', 'data-id': it.id, text: 'Receive' })
       );
       // Someone who keeps the stock and also orders: the material they are looking at can go straight onto a list.
-      if (can('req_make')) act.append(el('button', { type: 'button', class: 'btn small', 'data-act': 'request', 'data-id': it.id, text: 'Request' }));
+      if (can('req_make')) act.append(el('button', { type: 'button', class: 'btn small', 'data-act': 'request', 'data-id': it.id, text: 'Add to list' }));
     } else if (can('req_make')) {
-      act.append(el('button', { type: 'button', class: 'btn small issue', 'data-act': 'request', 'data-id': it.id, text: 'Request' }));
+      act.append(el('button', { type: 'button', class: 'btn small issue', 'data-act': 'request', 'data-id': it.id, text: 'Add to list' }));
     }
     row.append(
       el('div', { class: 'c-name' }, [nameNode, el('span', { class: 'sub', text: it.type || 'No type' })]),
@@ -1606,6 +1611,8 @@
     $('#btn-requests').hidden = !reqInside;
     $('#req-open-n').textContent = openReqs ? fmt(openReqs) : '';
     $('#req-open-n').hidden = !openReqs;
+    const acts = S.me ? actionCount() : 0;
+    for (const n of [$('#plan-n'), $('#plan-n-b')]) { n.textContent = acts ? fmt(acts) : ''; n.hidden = !acts; }
     $('#req-back').hidden = !reqInside;
     $('#btn-recv').hidden = !can('recv');
     $('#btn-area').hidden = !S.canWrite;
@@ -2175,9 +2182,47 @@
     $('#ar-img').src = c.toDataURL('image/png');
     box.hidden = false;
   }
+  // Every section that holds material, by name.
+  function sectionNames() {
+    return Array.from(new Set(Array.from(S.items.values()).map(it => up(it.section)).filter(Boolean))).sort(collator.compare);
+  }
+  // Every section's label on paper, each the size of the single label. The sheet is only ever seen by the printer.
+  const SHEET = { done: false };
+  function clearSheet() {
+    SHEET.done = false;
+    document.body.classList.remove('print-sheet');
+    $('#print-sheet').replaceChildren();
+  }
+  async function printAreaLabels() {
+    if (!S.canWrite || typeof window.print !== 'function') return;
+    const names = sectionNames(), btn = $('#area-all');
+    if (!names.length) return;
+    btn.disabled = true;
+    try {
+      await askLabelLogo();
+      const site = S.site && typeof S.site.label === 'string' ? S.site.label.toUpperCase() : '';
+      const imgs = [];
+      for (const name of names) {
+        const c = drawLabel('AREA:' + name, trf('SECTION {0}', name), site);
+        if (c) imgs.push(el('img', { src: c.toDataURL('image/png') }));
+      }
+      if (!imgs.length) { toast('The label could not be made.'); return; }
+      $('#print-sheet').replaceChildren(...imgs);
+      await Promise.all(imgs.map(i => typeof i.decode === 'function' ? i.decode().catch(() => {}) : null));
+      SHEET.done = false;
+      document.body.classList.add('print-sheet');
+      window.print();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  // A phone hands the page to its own print screen and comes straight back, so the sheet stays until the page is used again.
+  window.addEventListener('afterprint', () => { SHEET.done = true; });
+  for (const name of ['pointerdown', 'keydown']) window.addEventListener(name, () => { if (SHEET.done) clearSheet(); }, true);
   function openAreaLabel() {
     if (!S.canWrite) return;
     $('#ar-name').value = S.section && S.section !== '__none' ? S.section : '';
+    $('#area-all').hidden = typeof window.print !== 'function' || !sectionNames().length;
     renderAreaLabel();
     openDialog($('#dlg-area'));
     if ($('#ar-name').value) $('#area-heading').focus(); else $('#ar-name').focus();
@@ -2228,6 +2273,7 @@
     renderPlaceList();
   });
   $('#btn-area').addEventListener('click', openAreaLabel);
+  $('#area-all').addEventListener('click', printAreaLabels);
   $('#ar-name').addEventListener('input', renderAreaLabel);
   $('#arl-form').addEventListener('submit', ev => {
     ev.preventDefault();
@@ -2257,13 +2303,18 @@
 
   const FONT_LABEL = '"Barlow", "Segoe UI", Arial, sans-serif';
   const FONT_MONO = 'ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace';
-  let labelLogo = null, labelLogoAsked = false;
+  let labelLogo = null, labelLogoAsked = null;
+  // Asked for once. What it returns settles when the logo is in, or cannot be had.
   function askLabelLogo() {
-    if (labelLogoAsked) return;
-    labelLogoAsked = true;
-    const img = new Image();
-    img.onload = () => { labelLogo = img; if ($('#dlg-area').open) renderAreaLabel(); };
-    img.src = 'assets/magnum-logo-horizontal-blue.png';
+    if (!labelLogoAsked) {
+      labelLogoAsked = new Promise(done => {
+        const img = new Image();
+        img.onload = () => { labelLogo = img; if ($('#dlg-area').open) renderAreaLabel(); done(); };
+        img.onerror = () => done();
+        img.src = 'assets/magnum-logo-horizontal-blue.png';
+      });
+    }
+    return labelLogoAsked;
   }
   function qrOf(text) {
     const make = window.qrcode;
@@ -3171,7 +3222,7 @@
     for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
     forgetPhotos();
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
-    RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; LM.lines = []; LM.id = ''; DV.id = ''; DV.run++;
+    RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; LM.lines = []; LM.id = ''; DRAFT.who = null; DRAFT.d = null; DV.id = ''; DV.run++;
     $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
     for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
@@ -3187,6 +3238,7 @@
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.logKind = '';
     S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.planOpen.clear(); S.usersErr = '';
     S.actTab = 'log'; S.dvQ = ''; S.area = ''; S.dvOpen.clear();
+    clearSheet(); ACT.key = ''; ACT.by = new Map(); ACT.shown = [];
     $('#q').value = ''; $('#log-q').value = ''; $('#dv-q').value = '';
     $('#btn-add').hidden = true; $('#btn-request').hidden = true; $('#req-export').hidden = true; $('#btn-recv').hidden = true; $('#out-chip').hidden = true;
     for (const o of Array.from($('#f-section').options).slice(1)) o.remove();
@@ -4044,11 +4096,11 @@
     return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   }
   function mondayOf(iso) { return addDays(iso, -((dateOf(iso).getDay() + 6) % 7)); }
-  function weekStart() {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(S.reqWeek)) return S.reqWeek;
+  function usualWeek() {
     const t = today(), d = (dateOf(t).getDay() + 6) % 7;     // 0 = Monday
     return addDays(mondayOf(t), d >= 3 ? 7 : 0);
   }
+  function weekStart() { return /^\d{4}-\d{2}-\d{2}$/.test(S.reqWeek) ? S.reqWeek : usualWeek(); }
   function shortDay(iso) { const d = dateOf(iso); return d.toLocaleDateString(locale(), { weekday: 'short' }) + ' ' + d.getDate(); }
   // The server asks for the same permission before it changes the look-ahead.
   function canPlan() { return can('plan_edit'); }
@@ -4069,29 +4121,68 @@
   // Two amounts can be compared when they are counted the same way: each, or by the foot.
   const UNIT_KIND = { '': 'each', EA: 'each', EACH: 'each', UNIT: 'each', UNITS: 'each', PC: 'each', PCS: 'each', FT: 'foot', LF: 'foot', FEET: 'foot', FOOT: 'foot' };
   function unitKind(u) { const k = up(u).split(' ')[0]; return UNIT_KIND[k] || k; }
-  // How far the yard falls short of a line: 0 when it covers it, null when the two cannot be compared.
+  // What the yard handed out on a request that was needed in a line's own week: it is with the crew, so it counts
+  // toward the line. Known only to someone who sees every request.
+  const HANDED = { gen: -1, by: new Map() };
+  function handedFor(l, it) {
+    if (!it || !can('req')) return 0;
+    if (HANDED.gen !== S.gen) {
+      const by = new Map();
+      for (const r of S.requests.values()) {
+        if (r.status !== 'filled' || !r.itemId) continue;
+        const a = by.get(r.itemId);
+        if (a) a.push(r); else by.set(r.itemId, [r]);
+      }
+      HANDED.gen = S.gen; HANDED.by = by;
+    }
+    const end = addDays(l.week, 6), uk = unitKind(it.unit);
+    let n = 0;
+    for (const r of HANDED.by.get(it.id) || []) if ((r.needed || '') >= l.week && (r.needed || '') <= end && unitKind(r.unit) === uk) n += num(r.qty);
+    return round4(n);
+  }
+  // How far the yard, with what it already handed out for the week, falls short of a line: 0 when it covers it,
+  // null when the two cannot be compared.
   function shortBy(l, it) {
     if (!it) return null;
-    if (avail(it) <= 0) return l.qty == null ? 0 : num(l.qty);
+    const have = round4(avail(it) + handedFor(l, it));
+    if (have <= 0) return l.qty == null ? 0 : num(l.qty);
     if (l.qty == null || unitKind(l.unit) !== unitKind(it.unit)) return null;
-    return Math.max(round4(num(l.qty) - avail(it)), 0);
+    return Math.max(round4(num(l.qty) - have), 0);
   }
-  function isShort(l) { const it = lineItem(l); return !!it && (avail(it) <= 0 || shortBy(l, it) > 0); }
+  function isShort(l) { const it = lineItem(l); return !!it && (round4(avail(it) + handedFor(l, it)) <= 0 || shortBy(l, it) > 0); }
+  // What is on order and what is asked for, for the thing a line names. Only for someone who sees every request.
+  function lineOrders(l, it) {
+    if (!can('req')) return null;
+    const uk = unitKind(it ? it.unit : l.unit);
+    let on = 0, asked = 0;
+    for (const r of sameLive({ kind: l.kind, itemId: it ? it.id : '', name: it ? it.name : l.name }, null)) {
+      if (unitKind(r.unit) !== uk) continue;
+      if (r.status === 'ordered') on += Math.max(num(r.qty) - num(r.got), 0); else asked += num(r.qty);
+    }
+    return { on: round4(on), asked: round4(asked) };
+  }
   // A line: its name and what the week needs. Tied to a yard material, it also says what the yard has.
   // Someone who plans presses the line to change it.
   function lineEl(l) {
     const main = el('span', { class: 'pline-main' }, el('strong', {}, document.createTextNode(l.name || '')));
-    const it = lineItem(l);
+    const it = lineItem(l), o = lineOrders(l, it), unit = it ? it.unit : l.unit, sub = [];
+    const note = s => sub.push(el('span', { class: 'pline-yard num' }, document.createTextNode(s)));
     let short = false;
     if (it) {
-      const have = avail(it), gap = shortBy(l, it);
+      const handed = handedFor(l, it), have = round4(avail(it) + handed), gap = shortBy(l, it);
+      note(trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim());
+      if (handed > 0) note(trf('Handed out: {0}', actAmount(handed, unit)));
       short = have <= 0 || gap > 0;
-      main.append(el('span', { class: 'pline-sub' }, [
-        el('span', { class: 'pline-yard num' }, document.createTextNode(trf('In the yard: {0} {1}', fmt(have), tr(it.unit || '')).trim())),
-        have <= 0 ? el('span', { class: 'pill out', text: 'Out of stock' })
-          : gap > 0 ? el('span', { class: 'pill out' }, document.createTextNode(trf('Short {0}', fmt(gap) + (l.unit ? ' ' + l.unit : '')))) : null
-      ]));
     }
+    if (o && o.on > 0) note(trf('On order: {0}', actAmount(o.on, unit)));
+    if (o && o.asked > 0) note(trf('Requested: {0}', actAmount(o.asked, unit)));
+    if (it && short) {
+      const gap = shortBy(l, it);
+      sub.push(gap > 0 && round4(avail(it) + handedFor(l, it)) > 0
+        ? el('span', { class: 'pill out' }, document.createTextNode(trf('Short {0}', fmt(gap) + (l.unit ? ' ' + l.unit : ''))))
+        : el('span', { class: 'pill out', text: 'Out of stock' }));
+    }
+    if (sub.length) main.append(el('span', { class: 'pline-sub' }, sub));
     const kids = [main, el('span', { class: 'pline-qty num' }, document.createTextNode(lineText(l)))];
     const cls = 'pline' + (short ? ' short' : '');
     return el('div', { role: 'listitem' }, canPlan() && !tempId(l.id)
@@ -4136,11 +4227,222 @@
     }
     return card;
   }
+  /* ---------- the look-ahead against the yard and the orders: what somebody has to do ----------
+     For the weeks on the look-ahead, each thing is added up across its lines and set against what the yard has and
+     what is requested or on order. Only for someone who sees the look-ahead, the yard and every request: with one of
+     those missing the list would be wrong. */
+  function canActions() { return can('plan') && can('inv') && can('req'); }
+  // The groups in the order they are shown: what each is called, and whether it starts open.
+  const ACT_GROUPS = [['order', 'To order', true], ['late', 'Late', true], ['wait', 'Requested, not ordered', true], ['loose', 'Not in the yard list', false], ['check', 'Cannot compare', false]];
+  const ACT = { key: '', by: new Map(), shown: [] };
+  function planActions(from, to) {
+    if (!canActions()) { ACT.key = ''; ACT.by = new Map(); ACT.shown = []; return []; }
+    const t = today();
+    const key = [S.gen, t, S.me.id, S.me.role, (S.me.perms || []).join(',')].join('|');
+    if (ACT.key !== key) { ACT.key = key; ACT.by = new Map(); }
+    const slot = from + '|' + to, held = ACT.by.get(slot);
+    if (held) return held;
+    const end = addDays(to, 6);
+    // what the weeks need, by thing: a yard material, or a name
+    const groups = new Map();
+    for (const l of S.lines.values()) {
+      if (!l.week || l.week < from || l.week > to) continue;
+      const eq = l.kind === 'equipment', name = up(l.name);
+      const it = eq ? null : (l.itemId && S.items.get(l.itemId)) || itemByName(l.name);
+      if (!it && !name) continue;
+      const k = it ? 'i|' + it.id : (eq ? 'e|' : 'n|') + name;
+      let g = groups.get(k);
+      if (!g) { g = { key: k, eq: eq, it: it, name: it ? it.name || name : name, lines: [] }; groups.set(k, g); }
+      g.lines.push(l);
+    }
+    // every request that was not cut, by what it is for
+    const reqs = new Map();
+    for (const r of reqsSeen()) {
+      if (r.status === 'cancelled') continue;
+      for (const k of thingKeys(r)) { const a = reqs.get(k); if (a) a.push(r); else reqs.set(k, [r]); }
+    }
+    const out = [];
+    for (const g of groups.values()) {
+      const unit = g.it ? g.it.unit || '' : (g.lines.find(l => l.unit) || {}).unit || '';
+      const uk = unitKind(unit), weeks = new Map();
+      let need = 0, blank = false, odd = false, first = '';
+      for (const l of g.lines) {
+        if (!first || l.week < first) first = l.week;
+        if (l.qty == null) { blank = true; continue; }
+        if (unitKind(l.unit) !== uk) { odd = true; continue; }
+        need += num(l.qty);
+        weeks.set(l.week, round4((weeks.get(l.week) || 0) + num(l.qty)));
+      }
+      need = round4(need);
+      const seen = new Map();
+      for (const k of g.it ? ['i|' + g.it.id, 'n|' + up(g.it.name)] : [g.key]) for (const r of reqs.get(k) || []) seen.set(r.id, r);
+      // on order, asked for, and already with the crew: handed out from the yard, or (for a thing the yard does not
+      // keep) received, on a request that was needed in these weeks
+      let on = 0, asked = 0, done = 0, live = 0, ordered = 0;
+      const orders = [];
+      for (const r of seen.values()) {
+        const same = unitKind(r.unit) === uk, here = (r.needed || '') >= from && (r.needed || '') <= end;
+        if (r.status === 'ordered') {
+          const got = Math.min(num(r.got), num(r.qty)), left = round4(num(r.qty) - got);
+          if (!g.it && same && here) done += got;
+          if (left <= 0) continue;
+          live++; ordered++;
+          orders.push({ eta: r.eta || '', left: same ? left : 0 });
+          if (same) on += left;
+        } else if (r.status === 'open') {
+          live++;
+          if (same) asked += num(r.qty);
+        } else if (same && here && (r.status === 'filled' || !g.it)) {
+          done += r.status === 'received' && num(r.got) > 0 ? num(r.got) : num(r.qty);
+        }
+      }
+      on = round4(on); asked = round4(asked); done = round4(done);
+      const have = g.it ? avail(g.it) : 0, base = round4(have + done);
+      const a = { key: g.key, eq: g.eq, tied: !!g.it, itemId: g.it ? g.it.id : '', name: g.name, unit: unit, week: first, need: need, have: g.it ? have : null, done: done, on: on, asked: asked, gap: 0, eta: '', state: '' };
+      // an order is late when its day has passed, or it comes after the week that needs it has started
+      const lateFor = w => orders.filter(o => o.eta && (o.eta < t || o.eta > w)).sort((x, y) => x.eta.localeCompare(y.eta))[0] || null;
+      if (need > 0) {
+        const short = round4(need - base);
+        if (short > 0) {
+          const ws = Array.from(weeks.keys()).sort();
+          let cum = 0;
+          for (const w of ws) { cum = round4(cum + weeks.get(w)); if (cum > base) { a.week = w; break; } }    // the week it runs out
+          if (round4(short - on - asked) > 0) { a.state = g.it || live || done > 0 ? 'order' : 'loose'; a.gap = round4(short - on - asked); }
+          else if (round4(short - on) > 0) { a.state = 'wait'; a.gap = round4(short - on); }
+          else {
+            // what is on order covers it: is it here in time?
+            cum = 0;
+            for (const w of ws) {
+              cum = round4(cum + weeks.get(w));
+              const lack = round4(cum - base);
+              if (lack <= 0) continue;
+              let timely = 0;
+              for (const o of orders) if (!o.eta || (o.eta >= t && o.eta <= w)) timely += o.left;
+              const bad = lateFor(w);
+              if (bad && round4(lack - timely) > 0) { a.state = 'late'; a.eta = bad.eta; a.week = w; break; }
+            }
+          }
+        }
+      } else if (blank && base <= 0) {
+        // no amount on the line: all that can be said is whether any is here, asked for or coming
+        const bad = lateFor(first);
+        if (!live) a.state = g.it ? 'order' : 'loose';
+        else if (!ordered) a.state = 'wait';
+        else if (bad) { a.state = 'late'; a.eta = bad.eta; }
+      }
+      if (!a.state && odd) a.state = 'check';
+      if (a.state) out.push(a);
+    }
+    const rank = {};
+    ACT_GROUPS.forEach((g, i) => { rank[g[0]] = i; });
+    out.sort((x, y) => rank[x.state] - rank[y.state] || x.week.localeCompare(y.week) || collator.compare(x.name, y.name));
+    ACT.by.set(slot, out);
+    return out;
+  }
+  // How many of them are somebody's move. Counted on the look-ahead's own two weeks, whatever weeks are on screen.
+  function actionCount() {
+    if (!canActions() || !S.itemsSeen) return 0;
+    const w = usualWeek();
+    return planActions(w, addDays(w, 7)).filter(a => a.state === 'order' || a.state === 'late' || a.state === 'wait').length;
+  }
+  function actAmount(q, unit) { return fmt(q) + (unit ? ' ' + tr(unit) : ''); }
+  // The line an action item puts on the list being built: the thing, and what is still short.
+  function actLine(a) {
+    return { kind: a.eq ? 'equipment' : 'material', name: a.name, qty: a.gap, unit: unitName(a.unit) || (a.eq ? 'EA' : unitFor(a.name)), itemId: a.itemId || '' };
+  }
+  function actOnList(a, lines) { const x = actLine(a); return lines.some(l => sameThing(l, x)); }
+  // lines: what is on the list being built
+  function actionEl(a, lines) {
+    const bits = [trf('Week of {0}', fmtDay(a.week))];
+    if (a.need > 0) bits.push(trf('Needs {0}', actAmount(a.need, a.unit)));
+    if (a.have != null) bits.push(trf('In the yard: {0} {1}', fmt(a.have), tr(a.unit || '')).trim());
+    if (a.done > 0) bits.push(trf(a.tied ? 'Handed out: {0}' : 'Received: {0}', actAmount(a.done, a.unit)));
+    if (a.on > 0) bits.push(trf('On order: {0}', actAmount(a.on, a.unit)));
+    if (a.asked > 0) bits.push(trf('Requested: {0}', actAmount(a.asked, a.unit)));
+    if (a.eta) bits.push(trf('Expected {0}', fmtDay(a.eta)));
+    let pill, go = null;
+    if (a.state === 'order') pill = a.gap > 0 ? el('span', { class: 'pill out' }, document.createTextNode(trf('Short {0}', actAmount(a.gap, a.unit)))) : el('span', { class: 'pill out', text: 'Out of stock' });
+    else if (a.state === 'loose') pill = el('span', { class: 'pill s-open', text: 'Not requested' });
+    else if (a.state === 'wait') pill = el('span', { class: 'pill s-open', text: 'Not ordered' });
+    else if (a.state === 'late') pill = el('span', { class: 'pill out', text: a.eta < today() ? 'Past due' : 'Late' });
+    else pill = el('span', { class: 'pill k-note', text: 'Counted differently' });
+    if ((a.state === 'order' || a.state === 'loose') && can('req_make')) {
+      // onto the one list, and off it again with the same button
+      go = actOnList(a, lines)
+        ? el('button', { type: 'button', class: 'btn small on', 'data-act-off': a.key, text: 'On list' })
+        : el('button', { type: 'button', class: 'btn small', 'data-act-add': a.key, text: 'Add to list' });
+    } else if (a.state === 'wait' || a.state === 'late') go = el('button', { type: 'button', class: 'btn small', 'data-act-open': a.state, text: 'Open' });
+    const hot = a.state === 'order' || a.state === 'late' || a.state === 'wait';
+    return el('div', { role: 'listitem' }, el('div', { class: 'pline' + (hot ? ' short' : '') }, [
+      el('span', { class: 'pline-main' }, [
+        el('strong', {}, document.createTextNode(a.name)),
+        el('span', { class: 'pline-sub' }, [el('span', { class: 'pline-yard num' }, document.createTextNode(bits.join(' · '))), pill])
+      ]),
+      go ? el('span', { class: 'act-go' }, go) : null
+    ]));
+  }
+  // The card above the weeks. Nothing is drawn when there is nothing to do.
+  function actionsEl(list) {
+    if (!list.length) return null;
+    const hot = list.filter(a => a.state === 'order' || a.state === 'late' || a.state === 'wait').length;
+    const mine = can('req_make'), lines = mine ? draftLines() : [];
+    const card = el('section', { class: 'wk acts', id: 'plan-actions' }, el('div', { class: 'wk-head' }, [
+      el('h3', { text: 'Action items' }),
+      hot ? el('span', { class: 'badge bad num' }, document.createTextNode(fmt(hot))) : null,
+      el('span', { class: 'spacer' }),
+      // the list everything goes onto: opened once, to set the date and send
+      lines.length ? el('button', { type: 'button', class: 'btn small', 'data-act-list': '1' }, document.createTextNode(trf('Material list ({0})', fmt(lines.length)))) : null
+    ]));
+    for (const g of ACT_GROUPS) {
+      const rows = list.filter(a => a.state === g[0]);
+      if (!rows.length) continue;
+      const key = 'act|' + g[0], open = S.planOpen.has(key) !== g[2];      // pressing flips it from how it starts
+      card.append(el('div', { class: 'wk-fold' }, [
+        el('button', { type: 'button', class: 'wk-toggle', 'data-fold': key, 'aria-expanded': String(open) }, [
+          el('span', { class: 'chev', 'aria-hidden': 'true' }),
+          el('span', { class: 't', text: g[1] }),
+          el('span', { class: 'n num' }, document.createTextNode(fmt(rows.length)))
+        ]),
+        mine && g[0] === 'order' && rows.some(a => a.gap > 0 && !actOnList(a, lines)) ? el('button', { type: 'button', class: 'btn small', 'data-act-all': '1', text: 'Add all' }) : null
+      ]));
+      if (open) card.append(el('div', { class: 'plines', role: 'list' }, rows.map(a => actionEl(a, lines))));
+    }
+    return card;
+  }
+  // Action items go straight onto the list being built, with what is still short. The list takes the earliest day
+  // any of them is needed.
+  function addActions(list) {
+    if (!can('req_make') || !list.length) return;
+    draftChange(d => {
+      for (const a of list) {
+        const x = actLine(a);
+        if (!(x.qty > 0) || d.lines.some(l => sameThing(l, x))) continue;
+        if (d.lines.length >= 200) { toast('A list holds 200 lines. Send this one and start another.'); break; }
+        d.lines.push(x);
+        const day = a.week > today() ? a.week : today();
+        if (!d.needed || day < d.needed) d.needed = day;
+      }
+    });
+  }
+  function dropAction(a) {
+    const x = actLine(a);
+    draftChange(d => { d.lines = d.lines.filter(l => !sameThing(l, x)); });
+  }
+  // One with no amount on its look-ahead line: the list opens with it filled in, for the amount to be typed.
+  function askAction(a) {
+    if (!can('req_make')) return;
+    openList({ name: a.name, unit: a.unit }).then(() => {
+      if (!$('#dlg-list').open) return;
+      if (a.eq) { setListKind('equipment'); unitReset($('#ls-unit'), a.unit, a.name, 'equipment'); }
+      if (!$('#ls-needed').value) { $('#ls-needed').value = a.week > today() ? a.week : today(); keepDraft(); }
+    });
+  }
   function renderPlan() {
     const w1 = weekStart(), w2 = addDays(w1, 7);
     $('#week-range').textContent = fmtDay(w1) + ' – ' + fmtDay(addDays(w2, 5));
+    ACT.shown = S.itemsSeen ? planActions(w1, w2) : [];
     const kids = S.itemsSeen
-      ? [weekEl(w1, 1), weekEl(w2, 2)]
+      ? [actionsEl(ACT.shown), weekEl(w1, 1), weekEl(w2, 2)].filter(Boolean)
       : [el('div', { class: 'empty' }, el('strong', { text: 'Loading the look-ahead' }))];
     $('#plan-weeks').replaceChildren(...kids);
   }
@@ -4151,6 +4453,23 @@
     const hit = sel => ev.target.closest(sel);
     let b = hit('[data-plan]');
     if (b) { openPlan(b.dataset.plan); return; }
+    const actOf = key => ACT.shown.find(x => x.key === key);
+    b = hit('[data-act-add]');
+    if (b) { const a = actOf(b.dataset.actAdd); if (a) { if (a.gap > 0) addActions([a]); else askAction(a); } return; }
+    b = hit('[data-act-off]');
+    if (b) { const a = actOf(b.dataset.actOff); if (a) dropAction(a); return; }
+    b = hit('[data-act-all]');
+    if (b) { addActions(ACT.shown.filter(a => a.state === 'order')); return; }
+    b = hit('[data-act-list]');
+    if (b) { openList(null); return; }
+    b = hit('[data-act-open]');
+    if (b) {
+      // to the lines themselves: the ones waiting to be ordered, or the ones on order
+      S.reqStatus = b.dataset.actOpen === 'late' ? 'ordered' : 'open';
+      S.reqRange = 'all'; S.reqGroup = 'material'; S.reqCap = 150;
+      setView('requests', true);
+      return;
+    }
     b = hit('[data-line-add]');
     if (b) { openLine(null, b.dataset.week, b.dataset.lineAdd); return; }
     b = hit('[data-fold]');
@@ -4383,10 +4702,62 @@
   // The list being written. It is kept on the phone as it is typed, so closing the app does not lose it.
   const LM = { id: '', lines: [], kind: 'material' };
   function draftKey() { return 'draft|' + (S.me ? S.me.id : ''); }
+  // It is also held here, so a page can show what is on it and add to it without opening its window.
+  const DRAFT = { who: null, d: null, wait: null, busy: null };
+  function noDraft() { return { id: '', needed: '', note: '', lines: [] }; }
+  function cleanDraft(d) {
+    if (!d || (d.id && S.lists.has(d.id))) return noDraft();       // nothing kept, or that one was sent
+    const lines = Array.isArray(d.lines) ? d.lines.filter(x => x && typeof x.name === 'string' && num(x.qty) > 0) : [];
+    return {
+      id: typeof d.id === 'string' && d.id && lines.length ? d.id : '',
+      needed: typeof d.needed === 'string' && d.needed >= today() ? d.needed : '',
+      note: typeof d.note === 'string' ? d.note : '',
+      lines: lines.map(x => ({ kind: x.kind === 'equipment' ? 'equipment' : 'material', name: up(x.name), qty: num(x.qty), unit: unitName(x.unit), itemId: x.itemId || '' }))
+    };
+  }
+  async function getDraft() {
+    const who = S.me ? S.me.id : '';
+    if (DRAFT.who !== who || !DRAFT.d) {
+      let d = null;
+      try { d = STORE && who ? await STORE.get(draftKey()) : null; } catch (e) { d = null; }
+      if ((S.me ? S.me.id : '') !== who) return noDraft();           // someone else signed in meanwhile
+      DRAFT.who = who; DRAFT.d = cleanDraft(d);
+    } else if (DRAFT.d.id && S.lists.has(DRAFT.d.id)) {
+      DRAFT.d = noDraft();
+    }
+    return DRAFT.d;
+  }
+  function putDraft(d) {
+    if (!S.me) return;
+    DRAFT.who = S.me.id; DRAFT.d = d;
+    if (STORE) (d.lines.length || d.note ? STORE.set(draftKey(), d) : STORE.del(draftKey())).catch(() => {});
+    if (S.view === 'plan') schedule();
+  }
+  // What is on it now. The first look for a person reads it from the phone, then draws again.
+  function draftLines() {
+    const who = S.me ? S.me.id : '';
+    if (!who) return [];
+    if (DRAFT.who !== who || !DRAFT.d) {
+      if (!DRAFT.wait) DRAFT.wait = getDraft().then(() => { DRAFT.wait = null; schedule(); }, () => { DRAFT.wait = null; });
+      return [];
+    }
+    if (DRAFT.d.id && S.lists.has(DRAFT.d.id)) DRAFT.d = noDraft();
+    return DRAFT.d.lines;
+  }
+  // A change made from outside its window, one at a time.
+  function draftChange(fn) {
+    const who = S.me ? S.me.id : '';
+    DRAFT.busy = (DRAFT.busy || Promise.resolve()).then(async () => {
+      const d = await getDraft();
+      if (!who || !S.me || S.me.id !== who) return;
+      const next = { id: d.id || uuid(), needed: d.needed, note: d.note, lines: d.lines.map(x => Object.assign({}, x)) };
+      fn(next);
+      putDraft(next);
+    }).catch(() => {});
+    return DRAFT.busy;
+  }
   function keepDraft() {
-    if (!STORE || !S.me) return;
-    const d = { id: LM.id, needed: $('#ls-needed').value, note: $('#ls-note').value, lines: LM.lines };
-    (LM.lines.length || d.note ? STORE.set(draftKey(), d) : STORE.del(draftKey())).catch(() => {});
+    putDraft({ id: LM.id, needed: $('#ls-needed').value, note: $('#ls-note').value, lines: LM.lines.map(x => Object.assign({}, x)) });
   }
   function listStock() {
     const it = LM.kind !== 'equipment' && can('inv') ? itemByName($('#ls-name').value) : null;
@@ -4441,15 +4812,13 @@
   }
   async function openList(item) {
     if (!can('req_make')) return;
-    let d = null;
-    try { d = STORE && S.me ? await STORE.get(draftKey()) : null; } catch (e) { d = null; }
-    if (d && S.lists.has(d.id)) d = null;       // that one was sent
-    const lines = d && Array.isArray(d.lines) ? d.lines.filter(x => x && typeof x.name === 'string' && num(x.qty) > 0) : [];
-    LM.id = d && typeof d.id === 'string' && d.id && lines.length ? d.id : uuid();
-    LM.lines = lines.map(x => ({ kind: x.kind === 'equipment' ? 'equipment' : 'material', name: up(x.name), qty: num(x.qty), unit: unitName(x.unit), itemId: x.itemId || '' }));
+    if (DRAFT.busy) await DRAFT.busy;           // a line on its way onto the list is on it before the window opens
+    const d = await getDraft();
+    LM.id = d.id || uuid();
+    LM.lines = d.lines.map(x => Object.assign({}, x));
     $('#ls-needed').min = today();
-    $('#ls-needed').value = d && typeof d.needed === 'string' && d.needed >= today() ? d.needed : '';
-    $('#ls-note').value = d && typeof d.note === 'string' ? d.note : '';
+    $('#ls-needed').value = d.needed >= today() ? d.needed : '';
+    $('#ls-note').value = d.note;
     $('#ls-name').value = item ? (item.name || '') : '';
     $('#ls-qty').value = '';
     unitReset($('#ls-unit'), item ? item.unit : '', item ? item.name : '');
@@ -4510,7 +4879,7 @@
       const out = await send('mm_list_send', { p_id: LM.id, p_data: { needed: needed, note: note, at: Date.now(), lines: lines } },
         [lines.length === 1 ? 'Material list: {0} line' : 'Material list: {0} lines', String(lines.length)]);
       LM.lines = []; LM.id = '';
-      if (STORE) STORE.del(draftKey()).catch(() => {});
+      putDraft(noDraft());
       closeDialog($('#dlg-list'));
       toast(out.queued ? 'List saved.' : 'List sent.', out.queued);
       openDraft(href);
