@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261214.212318">
+<meta name="mm-version" content="20261215.000115">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261214.212318"></script>
+<script defer src="config.js?v=20261215.000115"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -592,18 +592,25 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 .d-body form, .d-body .d-body { padding: 0; }
 .d-list { border: 1px solid var(--line); border-radius: var(--radius); max-height: 38vh; overflow: auto; overscroll-behavior: contain; }
 .d-list:empty { display: none; }
-.ls-row, .rv-row { display: grid; gap: 8px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line); }
+.ls-row, .rv-pick { display: grid; gap: 8px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line); }
 .ls-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
-.rv-row { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-.ls-row:first-child, .rv-row:first-child { border-top: 0; }
+.rv-pick { grid-template-columns: minmax(0, 1fr) auto; }
+.ls-row:first-child, .rv-pick:first-child { border-top: 0; }
 .ls-row .btn.x { min-width: 34px; padding: 0; font-size: 20px; line-height: 1; }
-.ls-row .unit, .rv-row .unit { min-width: 2.4em; font-size: 12px; font-weight: 600; color: var(--muted); }
-.rv-tick { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.ls-row .unit { min-width: 2.4em; font-size: 12px; font-weight: 600; color: var(--muted); }
 .rv-amt { font-weight: 700; text-align: right; }
 .rv-sec { width: 100%; max-width: 200px; min-height: 36px; margin-top: 2px; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); text-transform: uppercase; }
 .rv-sec::placeholder { text-transform: none; }
-.req-main .rv-check { justify-self: start; margin-top: 2px; font-size: 11px; }
-#rv-extra { max-height: 62vh; }
+.req-main .rv-check, .req-main .rv-tag { justify-self: start; margin-top: 2px; font-size: 11px; }
+.req-main .rv-tag { margin-right: 6px; }
+.rv-came { max-height: none; overflow: visible; }
+.rv-came .rv-name { font-weight: 600; line-height: 1.25; word-spacing: .14em; overflow-wrap: anywhere; }
+.rv-came .rv-more { grid-column: 1 / -1; }
+.rv-came .rv-more:empty { display: none; }
+.rv-panel { display: grid; gap: 8px; }
+#rv-open-add[aria-expanded="true"], #rv-open-order[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.fields.pair { grid-template-columns: 1fr 1fr; }
+#rv-read { width: 100%; }
 .d-none { margin: 0; padding: 14px 10px; text-align: center; font-size: 14px; color: var(--muted); }
 .entry { display: grid; grid-template-columns: minmax(0, 1fr) 86px 96px; gap: 8px; align-items: end; }
 .entry .f { display: grid; gap: 4px; min-width: 0; }
@@ -1689,10 +1696,10 @@ button.req.dv:hover { background: var(--surface-2); }
     <div class="scan-actions">
       <button type="button" class="btn primary" id="rv-shoot">Take picture</button>
       <button type="button" class="btn" id="rv-pick">Add from photos</button>
-      <button type="button" class="btn" id="rv-read" hidden>Read invoice</button>
     </div>
     <div class="pics" id="rv-pics"></div>
-    <div class="fields">
+    <button type="button" class="btn primary" id="rv-read" hidden>Read invoice</button>
+    <div class="fields pair">
       <div class="f wide">
         <label for="rv-vendor">Vendor</label>
         <input id="rv-vendor" type="text" list="vendor-list" maxlength="80" autocomplete="off">
@@ -1705,30 +1712,23 @@ button.req.dv:hover { background: var(--surface-2); }
         <label for="rv-invoice">Invoice number</label>
         <input id="rv-invoice" type="text" maxlength="60" autocomplete="off">
       </div>
-      <div class="f">
-        <label for="rv-signed">Signed for by</label>
-        <input id="rv-signed" type="text" list="who-list" maxlength="60" autocomplete="off" required>
-      </div>
-      <div class="f">
-        <label for="rv-at">Received at</label>
-        <input id="rv-at" type="datetime-local" required>
-      </div>
-      <div class="f wide">
-        <label for="rv-note">Notes</label>
-        <input id="rv-note" type="text" maxlength="300" autocomplete="off">
-      </div>
     </div>
-    <h3 class="sub-h">On order</h3>
-    <div class="search">
-      <label class="sr" for="rv-find">Search what is on order</label>
-      <input id="rv-find" type="search" class="inp" placeholder="Search material, PO or person" autocomplete="off" enterkeyhint="search">
+    <h3 class="sub-h">What came</h3>
+    <div class="d-list rv-came" id="rv-came" role="list"></div>
+    <div class="scan-actions">
+      <button type="button" class="btn" id="rv-open-add" aria-expanded="false" aria-controls="rv-entry">Add a line</button>
+      <button type="button" class="btn" id="rv-open-order" aria-expanded="false" aria-controls="rv-order" hidden></button>
     </div>
-    <div class="d-list" id="rv-lines" role="list"></div>
-    <p class="d-none" id="rv-none" hidden></p>
-    <p class="state" id="rv-more" hidden></p>
-    <h3 class="sub-h">Not on a request</h3>
-    <div class="d-list" id="rv-extra" role="list"></div>
-    <div class="entry">
+    <div class="rv-panel" id="rv-order" hidden>
+      <div class="search">
+        <label class="sr" for="rv-find">Search what is on order</label>
+        <input id="rv-find" type="search" class="inp" placeholder="Search material, PO or person" autocomplete="off" enterkeyhint="search">
+      </div>
+      <div class="d-list" id="rv-lines" role="list"></div>
+      <p class="d-none" id="rv-none" hidden></p>
+      <p class="state" id="rv-more" hidden></p>
+    </div>
+    <div class="entry" id="rv-entry" hidden>
       <div class="f wide">
         <div class="seg" id="rv-kind" role="group" aria-label="Type">
           <button type="button" data-kind="material" aria-pressed="true">Material</button>
@@ -1748,6 +1748,12 @@ button.req.dv:hover { background: var(--surface-2); }
         <select id="rv-unit"></select>
       </div>
       <button type="button" class="btn" id="rv-add">Add</button>
+    </div>
+    <div class="fields">
+      <div class="f wide">
+        <label for="rv-note">Notes</label>
+        <input id="rv-note" type="text" maxlength="300" autocomplete="off">
+      </div>
     </div>
     <p class="err" id="recv-err" role="alert" hidden></p>
     <div class="d-foot">
@@ -2034,8 +2040,8 @@ button.req.dv:hover { background: var(--surface-2); }
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="print-sheet" aria-hidden="true"></div>
 
-<script defer src="outbox.js?v=20261214.212318"></script>
-<script defer src="catalog.js?v=20261214.212318"></script>
-<script defer src="app.js?v=20261214.212318"></script>
+<script defer src="outbox.js?v=20261215.000115"></script>
+<script defer src="catalog.js?v=20261215.000115"></script>
+<script defer src="app.js?v=20261215.000115"></script>
 </body>
 </html>

@@ -339,14 +339,15 @@
     'Line cut.': 'Línea cortada.', 'Taken off the list.': 'Quitado de la lista.', 'Handed out from the yard.': 'Entregado del patio.',
     'Quantity handed out': 'Cantidad entregada', 'Hand out': 'Entregar',
     'Receive delivery': 'Recibir entrega', 'Delivery': 'Entrega', 'Deliveries': 'Entregas', 'Take picture': 'Tomar foto',
-    'Add from photos': 'Agregar de fotos', 'Vendor': 'Proveedor', 'Signed for by': 'Firmó de recibido', 'Received at': 'Recibido a las',
-    'Not on a request': 'Sin solicitud', 'Search what is on order': 'Buscar en lo pedido',
+    'Add from photos': 'Agregar de fotos', 'Vendor': 'Proveedor', 'What came': 'Lo que llegó', 'Add a line': 'Agregar línea',
+    'On order ({0})': 'Ya pedido ({0})', 'New': 'Nuevo', 'Section: {0}': 'Sección: {0}', 'Invoice: {0}': 'Factura: {0}',
+    'Search what is on order': 'Buscar en lo pedido',
     'Search material, PO or person': 'Buscar material, OC o persona', 'Save delivery': 'Guardar entrega',
-    'Ordered: {0}': 'Pedido: {0}', 'Nothing on order matches': 'Nada de lo pedido coincide', 'Nothing is on order': 'No hay nada pedido',
+    'Ordered: {0}': 'Pedido: {0}', 'Nothing on order matches': 'Nada de lo pedido coincide',
     '{0} more. Search to find them.': '{0} más. Busca para encontrarlos.', 'A delivery holds 20 pictures.': 'Una entrega admite 20 fotos.',
     'That picture could not be read.': 'No se pudo leer esa foto.', 'Name the material.': 'Escribe el material.', 'Name the equipment.': 'Escribe el equipo.',
-    'Enter who signed for it.': 'Escribe quién firmó de recibido.', 'Enter how much came of {0}.': 'Escribe cuánto llegó de {0}.',
-    'Add a picture or tick what came.': 'Agrega una foto o marca lo que llegó.', 'Delivery saved.': 'Entrega guardada.',
+    'Enter how much came of {0}.': 'Escribe cuánto llegó de {0}.',
+    'Add a picture or add what came.': 'Agrega una foto o lo que llegó.', 'Delivery saved.': 'Entrega guardada.',
     'Activity or deliveries': 'Actividad o entregas', 'Search deliveries': 'Buscar entregas',
     'Search vendor, PO, invoice, person or material': 'Buscar proveedor, OC, factura, persona o material',
     'Read invoice': 'Leer factura', 'Reading': 'Leyendo', 'Invoice number': 'Número de factura', 'Invoice {0}': 'Factura {0}', 'Check': 'Revisar',
@@ -356,10 +357,10 @@
     'The reader is busy. Try again in a minute.': 'El lector está ocupado. Intenta de nuevo en un minuto.',
     'The invoice could not be read. Enter the lines by hand.': 'No se pudo leer la factura. Escribe las líneas a mano.',
     'No service. The invoice was not read.': 'Sin servicio. No se leyó la factura.',
-    '{0} more': '{0} más', 'Signed by {0}': 'Firmó {0}', '{0} picture': '{0} foto', '{0} pictures': '{0} fotos',
+    '{0} more': '{0} más', 'Received by {0}': 'Recibió {0}', '{0} picture': '{0} foto', '{0} pictures': '{0} fotos',
     'Loading deliveries': 'Cargando entregas', 'No deliveries match': 'Ninguna entrega coincide', 'No deliveries yet': 'Aún no hay entregas',
     '{0} delivery.': '{0} entrega.', '{0} deliveries.': '{0} entregas.', 'Showing {0} of {1} deliveries.': 'Mostrando {0} de {1} entregas.',
-    'Signed by': 'Firmó', 'Logged by': 'Registró', 'Picture': 'Foto', 'No service': 'Sin servicio',
+    'Received by': 'Recibió', 'Logged by': 'Registró', 'Picture': 'Foto', 'No service': 'Sin servicio',
     'Deliveries as Excel': 'Entregas en Excel', 'From': 'Desde', 'To': 'Hasta', 'With the pictures': 'Con las fotos', 'Save file': 'Guardar archivo',
     'Pick the first and the last day.': 'Elige el primer y el último día.', 'No deliveries in those dates.': 'No hay entregas en esas fechas.',
     '{0} pictures are too many for one file. Pick fewer days.': '{0} fotos son demasiadas para un archivo. Elige menos días.',
@@ -3013,9 +3014,9 @@
     };
     const stamp = ms => { const d = new Date(ms); return XL.serial(isoOf(ms)) + (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400; };
     const job = jobCode();
-    const HEADS = ['RECEIVED', 'VENDOR', 'PO', 'INVOICE', 'SIGNED BY', 'MATERIAL', 'QUANTITY', 'UNIT', 'REQUESTED BY', 'LOGGED BY', 'NOTES', 'PICTURES'];
+    const HEADS = ['RECEIVED', 'VENDOR', 'PO', 'INVOICE', 'RECEIVED BY', 'MATERIAL', 'QUANTITY', 'UNIT', 'REQUESTED BY', 'NOTES', 'PICTURES'];
     const sh = B.sheet('Deliveries');
-    sh.cols = [21, 24, 14, 14, 20, 44, 11, 10, 20, 20, 36, 10];
+    sh.cols = [21, 24, 14, 14, 20, 44, 11, 10, 20, 36, 10];
     sh.row(0, 21); sh.set(0, 0, (job ? job + ' ' : '') + 'Deliveries ' + usDay(from) + ' to ' + usDay(to), st.title);
     const H = 2;
     sh.row(H, 30);
@@ -3029,18 +3030,17 @@
         sh.set(r, 1, d.vendor || '', st.text);
         sh.set(r, 2, d.po || '', st.text);
         sh.set(r, 3, d.invoice || '', st.text);
-        sh.set(r, 4, d.signedBy || '', st.text);
+        sh.set(r, 4, d.signedBy || d.byName || '', st.text);
         sh.set(r, 5, l ? l.name || '' : '', st.text);
         sh.set(r, 6, l ? num(l.qty) : null, l ? wholeOr2(l.qty, st.whole, st.two) : st.whole);
         sh.set(r, 7, l ? l.unit || '' : '', st.text);
         sh.set(r, 8, q ? q.byName || '' : '', st.text);
-        sh.set(r, 9, d.byName || '', st.text);
-        sh.set(r, 10, d.note || '', st.wrap);
-        sh.set(r, 11, (pics.get(d.id) || []).length || null, st.whole);
+        sh.set(r, 9, d.note || '', st.wrap);
+        sh.set(r, 10, (pics.get(d.id) || []).length || null, st.whole);
         r++;
       }
     }
-    sh.filter = [H, 0, r - 1, 11];
+    sh.filter = [H, 0, r - 1, 10];
     sh.freeze = [H + 1, 1];
     sh.landscape = true; sh.fitWidth = true; sh.titles = [H, H];
 
@@ -3048,7 +3048,7 @@
       const ps = B.sheet('Pictures');
       ps.cols = [21, 24, 14, 20, 12];
       ps.row(0, 22);
-      ['RECEIVED', 'VENDOR', 'PO', 'SIGNED BY', 'PICTURE'].forEach((h, c) => ps.set(0, c, h, st.head));
+      ['RECEIVED', 'VENDOR', 'PO', 'RECEIVED BY', 'PICTURE'].forEach((h, c) => ps.set(0, c, h, st.head));
       ps.images = [];
       const ROW = 20;      // a plain row on screen
       let p = 1;
@@ -3057,7 +3057,7 @@
         mine.forEach((im, i) => {
           if (p > 1) ps.breaks.push(p);
           ps.row(p, 18);
-          ps.set(p, 0, stamp(d.at), st.capWhen); ps.set(p, 1, d.vendor || '', st.cap); ps.set(p, 2, d.po || '', st.cap); ps.set(p, 3, d.signedBy || '', st.cap);
+          ps.set(p, 0, stamp(d.at), st.capWhen); ps.set(p, 1, d.vendor || '', st.cap); ps.set(p, 2, d.po || '', st.cap); ps.set(p, 3, d.signedBy || d.byName || '', st.cap);
           ps.set(p, 4, (i + 1) + ' / ' + mine.length, st.cap);
           const k = Math.min(1, 620 / Math.max(im.w, 1), 800 / Math.max(im.h, 1)), w = Math.max(1, Math.round(im.w * k)), h = Math.max(1, Math.round(im.h * k));
           ps.images.push({ bytes: im.bytes, jpeg: true, name: 'Picture ' + (ps.images.length + 1), r: p + 1, c: 0, w: w, h: h, dx: 2, dy: 4 });
@@ -3235,10 +3235,10 @@
     for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
     forgetPhotos();
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
-    RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; RV.sec = new Map(); RV.flag = new Map(); RV.readGot = new Set(); LM.lines = []; LM.id = ''; DRAFT.who = null; DRAFT.d = null; DV.id = ''; DV.run++;
+    RV.pics = []; RV.lines = []; RV.id = ''; RV.panel = ''; LM.lines = []; LM.id = ''; DRAFT.who = null; DRAFT.d = null; DV.id = ''; DV.run++;
     $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-extra, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-came, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
     for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #deliv-count, #fill-item, #fill-have, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
@@ -5055,12 +5055,13 @@
     }
   });
 
-  /* ---------- receiving a delivery: the paperwork, who signed, and what came ---------- */
+  /* ---------- receiving a delivery: the paperwork and what came ---------- */
 
-  // got: the ordered lines ticked, with the amount typed for each. extra: what came that nobody had asked for.
-  // sec: the section typed for an ordered line whose material has none yet. flag: what the reader saw for an ordered
-  // line. readGot: the ordered lines the reader ticked, which the next reading may change again.
-  const RV = { id: '', pics: [], got: new Map(), extra: [], kind: 'material', sec: new Map(), flag: new Map(), readGot: new Set() };
+  // lines: what came, in the order it was added. A line counts against an ordered request (req) or stands alone.
+  // printed is the line as the paperwork shows it, and read marks a line the reader put there, which the next
+  // reading may change. A line a person adds or changes is theirs, and the reader leaves it alone.
+  // panel: which of the two ways to add a line is open, 'add' or 'order'.
+  const RV = { id: '', pics: [], lines: [], kind: 'material', panel: '' };
   // The reader is a small server piece beside the database (functions/mm-read-invoice). It is off until its key is
   // set there, so the app asks. What it said last is remembered, so the button is there at once the next time.
   const READ = { on: kept('mm-read') === '1', asked: 0, busy: false };
@@ -5076,6 +5077,9 @@
     b.hidden = !(READ.on && RV.pics.length > 0);
     b.disabled = READ.busy;
     b.textContent = tr(READ.busy ? 'Reading' : 'Read invoice');
+    // one filled button at a time on the way down the form: the picture, then the reading, then Save
+    b.classList.toggle('primary', !RV.lines.some(l => l.printed));
+    $('#rv-shoot').classList.toggle('primary', !RV.pics.length);
   }
   async function askReader() {
     if (typeof CFG.reader === 'function') { READ.on = true; return; }
@@ -5147,45 +5151,91 @@
     if (!blob || blob.size > 950000) throw new Error('picture');
     return { id: uuid(), buf: await blob.arrayBuffer(), w: w, h: h, url: URL.createObjectURL(blob) };
   }
+  function leftOf(r) { return Math.max(round4(num(r.qty) - num(r.got)), 0); }
+  // What a line on order says about itself. Beside an On order tag the amount stands alone.
+  function orderText(r, tagged) {
+    const sub = [tagged ? amount(r) : trf('Ordered: {0}', amount(r)), r.po ? trf('PO {0}', r.po) : '', r.byName || ''];
+    if (num(r.got) > 0) sub.push(trf('{0} of {1} received', fmt(r.got), fmt(r.qty)));
+    return sub.filter(Boolean).join(' · ');
+  }
+  // The lines on order that are not on this delivery yet. The search narrows them, and the lines on this PO come first.
   function recvRows() {
     const q = $('#rv-find').value.trim().toLowerCase(), po = clean($('#rv-po').value).toLowerCase();
-    let rows = Array.from(S.requests.values()).filter(r => r.status === 'ordered' && !tempId(r.id));
-    if (q) rows = rows.filter(r => RV.got.has(r.id) || ((r.name || '') + ' ' + (r.po || '') + ' ' + (r.byName || '')).toLowerCase().includes(q));
+    const here = new Set(RV.lines.map(l => l.req).filter(Boolean));
+    const all = Array.from(S.requests.values()).filter(r => r.status === 'ordered' && !tempId(r.id) && !here.has(r.id));
+    const rows = q ? all.filter(r => ((r.name || '') + ' ' + (r.po || '') + ' ' + (r.byName || '')).toLowerCase().includes(q)) : all;
     const onPo = r => Number(!!po && (r.po || '').toLowerCase() === po);
-    // ticked ones stay on top, then the lines on this PO
-    rows.sort((a, b) => (Number(RV.got.has(b.id)) - Number(RV.got.has(a.id))) || (onPo(b) - onPo(a)) || collator.compare(a.name || '', b.name || ''));
-    return rows;
+    rows.sort((a, b) => (onPo(b) - onPo(a)) || collator.compare(a.name || '', b.name || ''));
+    return { rows: rows, all: all.length };
+  }
+  // A line that counts against an ordered request. The request's name goes with it, so what came is still counted
+  // if the request is cut or filled before the delivery is saved.
+  function orderLine(r, qty) {
+    return { req: r.id, kind: r.kind === 'equipment' ? 'equipment' : 'material', name: r.name || '', unit: r.unit || '', itemId: r.itemId || '', newItemId: '', type: '',
+      qty: qty, section: '', printed: '', check: false, read: false };
+  }
+  // A line that stands alone, tied to the yard material when there is one. A material the yard does not list yet is
+  // added to it when the delivery is saved, and is named here so it can be used at once.
+  function looseLine(kind, name, qty, unit, it) {
+    const cat = it || kind === 'equipment' ? null : catalogByName(name);
+    return { req: '', kind: kind, name: it ? it.name : name, unit: unit || '', itemId: it ? it.id : '', newItemId: it || kind === 'equipment' ? '' : newItemId(),
+      type: cat && cat.type ? cat.type : '', qty: qty, section: '', printed: '', check: false, read: false };
+  }
+  function lineKey(l) { return l.req ? 'r:' + l.req : 'x:' + l.kind + ':' + (l.itemId || up(l.name)); }
+  // The ordered request a delivered thing belongs to when none was named: the one line on order for the same yard
+  // material or under the same name, counted in the same unit. With more than one, the line on this PO.
+  function orderFor(kind, itemId, name, unit) {
+    const n = up(name), u = unitName(unit), po = clean($('#rv-po').value).toLowerCase();
+    const here = new Set(RV.lines.map(l => l.req).filter(Boolean));
+    const found = Array.from(S.requests.values()).filter(r => r.status === 'ordered' && !tempId(r.id) && !here.has(r.id)
+      && (r.kind === 'equipment') === (kind === 'equipment') && (!u || !r.unit || unitName(r.unit) === u)
+      && ((!!itemId && r.itemId === itemId) || up(r.name) === n));
+    if (found.length < 2) return found[0] || null;
+    const mine = found.filter(r => po && (r.po || '').toLowerCase() === po);
+    return mine.length === 1 ? mine[0] : null;
+  }
+  function showPanel() {
+    $('#rv-entry').hidden = RV.panel !== 'add';
+    $('#rv-order').hidden = RV.panel !== 'order';
+    $('#rv-open-add').setAttribute('aria-expanded', String(RV.panel === 'add'));
+    $('#rv-open-order').setAttribute('aria-expanded', String(RV.panel === 'order'));
   }
   function renderRecv() {
-    const rows = recvRows(), shown = rows.slice(0, 60);
-    $('#rv-lines').replaceChildren(...shown.map(r => {
-      const left = Math.max(round4(num(r.qty) - num(r.got)), 0), on = RV.got.has(r.id), flag = on ? RV.flag.get(r.id) : null;
-      const sub = [trf('Ordered: {0}', amount(r)), r.po ? trf('PO {0}', r.po) : '', r.byName || ''];
-      if (num(r.got) > 0) sub.push(trf('{0} of {1} received', fmt(r.got), fmt(r.qty)));
-      return el('div', { class: 'rv-row', role: 'listitem' }, [
-        el('input', { type: 'checkbox', class: 'rv-tick', 'data-id': r.id, checked: on, 'aria-label': r.name || '' }),
-        el('div', { class: 'req-main' }, [el('strong', { text: r.name || '' }), el('span', { text: sub.filter(Boolean).join(' · ') }),
-          flag && flag.printed ? el('span', { class: 'rv-said' }, document.createTextNode(flag.printed)) : null,
-          flag && flag.check ? el('span', { class: 'pill low rv-check', text: 'Check' }) : null,
-          needsSection(r.kind, r.name, r.itemId) ? secInput('r:' + r.id, RV.sec.get(r.id), !on) : null]),
-        el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', 'data-id': r.id, 'aria-label': 'Quantity',
-          value: on ? RV.got.get(r.id) : String(left || num(r.qty)) }),
-        el('span', { class: 'unit', text: r.unit || '' })
+    $('#rv-came').replaceChildren(...RV.lines.map((l, i) => {
+      // an ordered line shows the request as it is now; once that is cut or filled, the line stands alone
+      const r = l.req ? S.requests.get(l.req) : null, live = !!r && r.status === 'ordered';
+      const kind = live ? r.kind : l.kind, name = live ? r.name || '' : l.name, unit = live ? r.unit || '' : l.unit, itemId = live ? r.itemId || '' : l.itemId;
+      const it = kind === 'equipment' ? null : (itemId && S.items.get(itemId)) || itemByName(name);
+      // what the line is: on order, new to the yard, to be checked, and where it goes
+      const what = [live ? el('span', { class: 'pill s-ordered rv-tag', text: 'On order' }) : null,
+        !live && kind !== 'equipment' && !it ? el('span', { class: 'pill k-add rv-tag', text: 'New' }) : null,
+        l.check ? el('span', { class: 'pill low rv-tag rv-check', text: 'Check' }) : null,
+        live ? orderText(r, true) : kind === 'equipment' ? tr('Equipment') : it && it.section ? trf('Section: {0}', it.section) : ''
+      ].filter(Boolean).map(x => (typeof x === 'string' ? document.createTextNode(x) : x));
+      return el('div', { class: 'ls-row', role: 'listitem' }, [
+        el('strong', { class: 'rv-name' }, document.createTextNode(name)),
+        el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', value: String(l.qty), 'data-i': i, 'aria-label': 'Quantity' }),
+        el('span', { class: 'unit', text: unit }),
+        el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' }),
+        el('div', { class: 'req-main rv-more' }, [
+          what.length ? el('span', {}, what) : null,
+          l.printed ? el('span', {}, document.createTextNode(trf('Invoice: {0}', l.printed))) : null,
+          needsSection(kind, name, itemId) ? secInput(String(i), l.section, false) : null])
       ]);
     }));
-    $('#rv-none').hidden = shown.length > 0;
-    $('#rv-none').textContent = tr($('#rv-find').value.trim() ? 'Nothing on order matches' : 'Nothing is on order');
-    $('#rv-more').hidden = rows.length <= shown.length;
-    $('#rv-more').textContent = trf('{0} more', fmt(rows.length - shown.length));
-    $('#rv-extra').replaceChildren(...RV.extra.map((x, i) => el('div', { class: 'ls-row', role: 'listitem' }, [
-      el('div', { class: 'req-main' }, [el('strong', { text: x.name }), x.kind === 'equipment' ? el('span', { text: 'Equipment' }) : null,
-        x.printed ? el('span', {}, document.createTextNode(x.printed)) : null,
-        x.check ? el('span', { class: 'pill low rv-check', text: 'Check' }) : null,
-        needsSection(x.kind, x.name, x.itemId) ? secInput('x:' + i, x.section, false) : null]),
-      el('input', { type: 'number', class: 'num ls-qty rv-xqty', inputmode: 'decimal', min: '0', step: 'any', value: String(x.qty), 'data-i': i, 'aria-label': 'Quantity' }),
-      el('span', { class: 'unit', text: x.unit || '' }),
-      el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' })
+    const found = recvRows(), shown = found.rows.slice(0, 60), open = $('#rv-open-order');
+    $('#rv-lines').replaceChildren(...shown.map(r => el('div', { class: 'rv-pick', role: 'listitem' }, [
+      el('div', { class: 'req-main' }, [el('strong', {}, document.createTextNode(r.name || '')), el('span', {}, document.createTextNode(orderText(r)))]),
+      el('button', { type: 'button', class: 'btn small', 'data-add': r.id, text: 'Add' })
     ])));
+    $('#rv-none').hidden = shown.length > 0;
+    $('#rv-none').textContent = tr('Nothing on order matches');
+    $('#rv-more').hidden = found.rows.length <= shown.length;
+    $('#rv-more').textContent = trf('{0} more', fmt(found.rows.length - shown.length));
+    open.hidden = found.all === 0;
+    open.textContent = trf('On order ({0})', fmt(found.all));
+    if (open.hidden && RV.panel === 'order') RV.panel = '';
+    showPanel();
     $('#rv-pics').replaceChildren(...RV.pics.map((p, i) => el('div', { class: 'pic' }, [
       el('img', { src: p.url, alt: trf('Picture {0}', String(i + 1)) }),
       el('button', { type: 'button', class: 'btn small', 'data-pic': i, 'aria-label': 'Remove', text: '×' })
@@ -5193,35 +5243,44 @@
     showRead();
   }
   // What the reader made of the pictures goes onto the form for the person to check: the vendor, PO and invoice
-  // number where those are still empty, a tick and an amount on each ordered line it found, and a line of its own for
-  // anything else. It replaces what an earlier reading put there and leaves alone what was entered by hand.
+  // number where those are still empty, and a line for each thing that came, counted against the order it belongs
+  // to. It replaces what an earlier reading put there and leaves alone every line a person added or changed.
   function applyRead(out) {
-    for (const id of RV.readGot) { RV.got.delete(id); RV.flag.delete(id); }
-    RV.readGot = new Set();
     const before = new Map();
-    for (const x of RV.extra) if (x.read) before.set(up(x.name), x);
-    RV.extra = RV.extra.filter(x => !x.read);
+    for (const l of RV.lines) if (l.read) before.set(lineKey(l), l);
+    RV.lines = RV.lines.filter(l => !l.read);
+    const thing = l => lineKey(Object.assign({}, l, { req: '' }));
+    const mine = new Set();      // what the person put here, an ordered line under its material as well
+    for (const l of RV.lines) { mine.add(lineKey(l)); mine.add(thing(l)); }
+    const seen = new Map();      // this reading's lines: the same thing printed twice is one line, for a person to check
     for (const [id, key] of [['#rv-vendor', 'vendor'], ['#rv-po', 'po'], ['#rv-invoice', 'invoice']]) {
       const v = clean(out[key]);
       if (v && !$(id).value.trim()) $(id).value = v.slice(0, Number($(id).maxLength) > 0 ? Number($(id).maxLength) : 80);
     }
-    for (const l of Array.isArray(out.lines) ? out.lines.slice(0, 150) : []) {
-      const qty = l ? parseQty(l.qty) : NaN, name = l ? up(l.name).slice(0, 140) : '';
+    for (const x of Array.isArray(out.lines) ? out.lines.slice(0, 150) : []) {
+      const qty = x ? parseQty(x.qty) : NaN, name = x ? up(x.name).slice(0, 140) : '';
       if (!(qty > 0) || !name) continue;
-      const said = clean(l.printed).slice(0, 160), r = l.requestId ? S.requests.get(String(l.requestId)) : null;
-      if (r && r.status === 'ordered' && !tempId(r.id)) {
-        if (RV.got.has(r.id)) continue;      // ticked by hand: the person's amount stands
-        RV.got.set(r.id, String(qty)); RV.readGot.add(r.id); RV.flag.set(r.id, { printed: said, check: l.check === true });
+      const kind = x.kind === 'equipment' ? 'equipment' : 'material';
+      const it = kind === 'equipment' ? null : (x.itemId && S.items.get(String(x.itemId))) || itemByName(name);
+      let r = x.requestId ? S.requests.get(String(x.requestId)) : null;
+      if (r && (r.status !== 'ordered' || tempId(r.id))) r = null;
+      if (!r) r = orderFor(kind, it ? it.id : '', it ? it.name : name, it ? it.unit : x.unit);
+      const line = r ? orderLine(r, qty) : looseLine(kind, name, qty, unitName(it ? it.unit : x.unit) || 'EA', it);
+      if (mine.has(lineKey(line))) continue;      // already here by hand: the person's line stands
+      const printed = clean(x.printed).slice(0, 160), twin = seen.get(lineKey(line)) || (line.req ? null : seen.get(thing(line)));
+      if (twin) {
+        twin.qty = round4(twin.qty + qty);
+        twin.check = true;
+        if (printed && printed !== twin.printed) twin.printed = (twin.printed ? twin.printed + ' + ' : '') + printed;
         continue;
       }
-      // Not on order, or on a line this phone does not hold: a line of its own, tied to the yard material when there is one.
-      const kind = l.kind === 'equipment' ? 'equipment' : 'material';
-      const it = kind === 'equipment' ? null : (l.itemId && S.items.get(String(l.itemId))) || itemByName(name);
-      const cat = it || kind === 'equipment' ? null : catalogByName(name);
-      const old = before.get(up(it ? it.name : name));
-      RV.extra.push({ kind: kind, name: it ? it.name : name, qty: old && old.hand ? old.qty : qty, unit: unitName(it ? it.unit : l.unit) || 'EA', itemId: it ? it.id : '',
-        newItemId: it || kind === 'equipment' ? '' : (old && old.newItemId) || newItemId(), type: cat && cat.type ? cat.type : '',
-        read: true, printed: said, check: l.check === true && !(old && old.hand), hand: !!(old && old.hand), section: old ? old.section || '' : '' });
+      const old = before.get(lineKey(line));
+      line.read = true;
+      line.printed = printed;
+      line.check = x.check === true;
+      if (old) { line.section = old.section || ''; if (old.newItemId && line.newItemId) line.newItemId = old.newItemId; }
+      RV.lines.push(line);
+      seen.set(lineKey(line), line); seen.set(thing(line), line);
     }
     $('#rv-find').value = '';
     renderRecv();
@@ -5275,13 +5334,34 @@
   function recvKey() { return 'recv|' + (S.me ? S.me.id : ''); }
   function keepRecv() {
     if (!STORE || !S.me || !RV.id) return;
-    const d = { id: RV.id, got: Array.from(RV.got), extra: RV.extra, pics: RV.pics.map(p => ({ id: p.id, w: p.w, h: p.h })),
-      sec: Array.from(RV.sec), flag: Array.from(RV.flag), readGot: Array.from(RV.readGot), invoice: $('#rv-invoice').value,
-      vendor: $('#rv-vendor').value, po: $('#rv-po').value, signed: $('#rv-signed').value, at: $('#rv-at').value, note: $('#rv-note').value };
-    const any = d.got.length || d.extra.length || d.pics.length || d.vendor.trim() || d.po.trim() || d.invoice.trim() || d.note.trim();
+    const d = { id: RV.id, lines: RV.lines, pics: RV.pics.map(p => ({ id: p.id, w: p.w, h: p.h })), invoice: $('#rv-invoice').value,
+      vendor: $('#rv-vendor').value, po: $('#rv-po').value, note: $('#rv-note').value };
+    const any = d.lines.length || d.pics.length || d.vendor.trim() || d.po.trim() || d.invoice.trim() || d.note.trim();
     (any ? STORE.set(recvKey(), d) : STORE.del(recvKey())).catch(() => {});
   }
   function keepPic(p) { if (STORE) STORE.pixPut({ id: p.id, buf: p.buf, w: p.w, h: p.h }).catch(() => {}); }
+  // The lines of a kept delivery, whichever version of the app kept it: this one keeps them as one list, the one
+  // before kept the ordered lines ticked (got, sec, flag, readGot) apart from the rest (extra).
+  function keptLines(d) {
+    const out = [], str = (v, n) => (typeof v === 'string' ? v : '').slice(0, n);
+    const loose = x => ({ req: '', kind: x.kind === 'equipment' ? 'equipment' : 'material', name: up(x.name).slice(0, 140), unit: str(x.unit, 20), itemId: str(x.itemId, 80),
+      newItemId: str(x.newItemId, 40), type: str(x.type, 40), qty: round4(num(x.qty)), section: up(str(x.section, 30)), printed: clean(str(x.printed, 160)),
+      check: x.check === true, read: x.read === true && x.hand !== true });
+    const whole = x => !!x && typeof x.name === 'string' && !!up(x.name) && num(x.qty) > 0;
+    if (Array.isArray(d.lines)) {
+      for (const x of d.lines.slice(0, 300)) if (whole(x)) out.push(Object.assign(loose(x), { req: str(x.req, 30) }));
+      return out;
+    }
+    const pairs = v => new Map((Array.isArray(v) ? v : []).filter(p => Array.isArray(p)).map(p => [String(p[0]), p[1]]));
+    const sec = pairs(d.sec), flag = pairs(d.flag), read = new Set((Array.isArray(d.readGot) ? d.readGot : []).map(String));
+    for (const [id, qty] of pairs(d.got)) {
+      const r = S.requests.get(id), f = flag.get(id) || {};
+      if (!r || r.status !== 'ordered' || !(num(qty) > 0)) continue;
+      out.push(Object.assign(orderLine(r, round4(num(qty))), { section: up(str(sec.get(id), 30)), printed: clean(str(f.printed, 160)), check: f.check === true, read: read.has(id) }));
+    }
+    for (const x of Array.isArray(d.extra) ? d.extra.slice(0, 300) : []) if (whole(x)) out.push(loose(x));
+    return out;
+  }
   async function openRecv() {
     if (!can('recv') || RV.opening || $('#dlg-recv').open) return;
     RV.opening = true;
@@ -5301,25 +5381,10 @@
     RV.opening = false;
     if (!S.me || S.me.id !== uid) { for (const p of pics) URL.revokeObjectURL(p.url); return; }
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
-    RV.id = d ? d.id : uuid(); RV.pics = d ? pics : []; RV.got = new Map(); RV.extra = [];
-    RV.sec = new Map(); RV.flag = new Map(); RV.readGot = new Set();
-    if (d) {
-      for (const g of Array.isArray(d.got) ? d.got : []) {
-        const r = Array.isArray(g) ? S.requests.get(String(g[0])) : null;
-        if (r && r.status === 'ordered') RV.got.set(r.id, String(g[1] == null ? '' : g[1]));
-      }
-      RV.extra = (Array.isArray(d.extra) ? d.extra : []).filter(x => x && typeof x.name === 'string' && x.name && num(x.qty) > 0);
-      for (const s of Array.isArray(d.sec) ? d.sec : []) if (Array.isArray(s) && RV.got.has(String(s[0])) && typeof s[1] === 'string') RV.sec.set(String(s[0]), up(s[1]).slice(0, 30));
-      for (const f of Array.isArray(d.flag) ? d.flag : []) {
-        if (Array.isArray(f) && RV.got.has(String(f[0])) && f[1]) RV.flag.set(String(f[0]), { printed: clean(f[1].printed).slice(0, 160), check: f[1].check === true });
-      }
-      for (const g of Array.isArray(d.readGot) ? d.readGot : []) if (RV.got.has(String(g))) RV.readGot.add(String(g));
-    }
-    const now = new Date(), pad = n => String(n).padStart(2, '0'), txt = v => (d && typeof v === 'string' ? v : '');
+    RV.id = d ? d.id : uuid(); RV.pics = d ? pics : []; RV.lines = d ? keptLines(d) : []; RV.panel = '';
+    const txt = v => (d && typeof v === 'string' ? v : '');
     $('#rv-vendor').value = txt(d && d.vendor); $('#rv-po').value = txt(d && d.po); $('#rv-note').value = txt(d && d.note); $('#rv-find').value = '';
     $('#rv-invoice').value = txt(d && d.invoice);
-    $('#rv-signed').value = txt(d && d.signed) || (S.me ? S.me.name || '' : '');
-    $('#rv-at').value = d && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(d.at || '') ? d.at : today() + 'T' + pad(now.getHours()) + ':' + pad(now.getMinutes());
     $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind);
     fillDatalist($('#vendor-list'), Array.from(new Set(Array.from(S.deliveries.values(), d => d.vendor).concat(S.log.filter(e => e.kind === 'receive').map(e => e.who)).filter(Boolean))).sort(collator.compare).slice(0, 80));
     setRecvKind('material');
@@ -5341,15 +5406,15 @@
       keepRecv();
     }
   }
+  // A line typed by hand. Like a line the reader finds, it counts against the request on order for the same thing.
   function addRecvExtra() {
     const err = $('#recv-err');
     const name = up($('#rv-name').value), qty = parseQty($('#rv-qty').value), unit = up($('#rv-unit').value);
     if (!name) { showErr(err, RV.kind === 'equipment' ? 'Name the equipment.' : 'Name the material.'); $('#rv-name').focus(); return false; }
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rv-qty').focus(); return false; }
-    const it = RV.kind === 'equipment' ? null : itemByName(name), cat = it || RV.kind === 'equipment' ? null : catalogByName(name);
-    // A material the yard does not list yet is added to it when this is saved. It is named here so it can be used at once.
-    RV.extra.push({ kind: RV.kind, name: name, qty: qty, unit: unit || (it ? it.unit : '') || '', itemId: it ? it.id : '',
-      newItemId: it || RV.kind === 'equipment' ? '' : newItemId(), type: cat && cat.type ? cat.type : '' });
+    const it = RV.kind === 'equipment' ? null : itemByName(name), u = unit || (it ? it.unit : '') || '';
+    const r = orderFor(RV.kind, it ? it.id : '', name, u);
+    RV.lines.push(r ? orderLine(r, qty) : looseLine(RV.kind, name, qty, u, it));
     showErr(err, '');
     $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind);
     closePickers();
@@ -5360,14 +5425,14 @@
   $('#rv-shoot').addEventListener('click', () => $('#rv-cam').click());
   $('#rv-pick').addEventListener('click', () => $('#rv-file').click());
   $('#rv-read').addEventListener('click', readInvoice);
-  // A section typed on a line, ordered or not. The box is on the line itself, so nothing is drawn again while typing.
-  $('#recv-form').addEventListener('input', ev => {
-    const b = ev.target.closest('.rv-sec');
-    if (!b) return;
-    const key = String(b.dataset.sec || ''), v = up(b.value).slice(0, 30);
-    if (key.indexOf('r:') === 0) { if (v) RV.sec.set(key.slice(2), v); else RV.sec.delete(key.slice(2)); }
-    else if (RV.extra[Number(key.slice(2))]) RV.extra[Number(key.slice(2))].section = v;
-    keepRecv();
+  $('#rv-open-add').addEventListener('click', () => {
+    RV.panel = RV.panel === 'add' ? '' : 'add';
+    showPanel();
+    if (RV.panel === 'add') $('#rv-name').focus();
+  });
+  $('#rv-open-order').addEventListener('click', () => {
+    RV.panel = RV.panel === 'order' ? '' : 'order';
+    showPanel();
   });
   $('#rv-cam').addEventListener('change', ev => addPics(ev.target));
   $('#rv-file').addEventListener('change', ev => addPics(ev.target));
@@ -5392,98 +5457,70 @@
   for (const id of ['#rv-name', '#rv-qty', '#rv-unit']) {
     $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.defaultPrevented) { ev.preventDefault(); addRecvExtra(); } });
   }
-  for (const id of ['#rv-find', '#rv-vendor', '#rv-po', '#rv-invoice', '#rv-signed', '#rv-at', '#rv-note']) {
+  for (const id of ['#rv-find', '#rv-vendor', '#rv-po', '#rv-invoice', '#rv-note']) {
     $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
     if (id !== '#rv-find') { $(id).addEventListener('input', keepRecv); $(id).addEventListener('change', keepRecv); }
   }
   $('#rv-find').addEventListener('input', renderRecv);
   $('#rv-po').addEventListener('change', renderRecv);
-  $('#rv-extra').addEventListener('click', ev => {
-    const b = ev.target.closest('[data-del]');
-    if (!b) return;
-    RV.extra.splice(Number(b.dataset.del), 1);
+  $('#rv-lines').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-add]'), r = b ? S.requests.get(b.dataset.add) : null;
+    if (!r || r.status !== 'ordered' || RV.lines.some(l => l.req === r.id)) return;
+    RV.lines.push(orderLine(r, leftOf(r) || num(r.qty)));
     renderRecv();
     keepRecv();
   });
-  // An amount changed by hand is the person's: the reader's mark comes off it, and a later reading leaves it alone.
-  $('#rv-extra').addEventListener('input', ev => {
-    const b = ev.target.closest('.rv-xqty'), x = b ? RV.extra[Number(b.dataset.i)] : null;
-    if (!x) return;
-    const q = parseQty(b.value);
-    if (q > 0) x.qty = q;
-    x.hand = true; x.check = false;
-    const mark = b.closest('.ls-row').querySelector('.rv-check');
-    if (mark) mark.remove();
-    keepRecv();
-  });
-  $('#rv-extra').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
-  function ownLine(row, id) {
-    RV.readGot.delete(id);
-    const f = RV.flag.get(id), mark = row.querySelector('.rv-check');
-    if (f) f.check = false;
-    if (mark) mark.remove();
-  }
-  $('#rv-lines').addEventListener('change', ev => {
-    const t = ev.target.closest('.rv-tick');
-    if (!t) return;
-    const row = t.closest('.rv-row'), box = row.querySelector('.rv-qty'), sec = row.querySelector('.rv-sec');
-    if (t.checked) RV.got.set(t.dataset.id, box.value);
-    else {
-      const said = row.querySelector('.rv-said');
-      RV.got.delete(t.dataset.id); RV.sec.delete(t.dataset.id); RV.flag.delete(t.dataset.id);
-      if (said) said.remove();
-    }
-    ownLine(row, t.dataset.id);
-    if (sec) { sec.hidden = !t.checked; if (!t.checked) sec.value = ''; }
-    keepRecv();
-  });
-  $('#rv-lines').addEventListener('input', ev => {
-    const b = ev.target.closest('.rv-qty');
+  $('#rv-came').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-del]');
     if (!b) return;
-    // typing an amount ticks the line
-    const row = b.closest('.rv-row'), sec = row.querySelector('.rv-sec');
-    RV.got.set(b.dataset.id, b.value);
-    row.querySelector('.rv-tick').checked = true;
-    ownLine(row, b.dataset.id);
-    if (sec) sec.hidden = false;
+    RV.lines.splice(Number(b.dataset.del), 1);
+    renderRecv();
     keepRecv();
   });
-  $('#rv-lines').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
+  // The boxes are on the line itself, so nothing is drawn again while typing. An amount changed by hand makes the
+  // line the person's: the reader's mark comes off it, and a later reading leaves it alone.
+  $('#rv-came').addEventListener('input', ev => {
+    const b = ev.target.closest('.rv-qty, .rv-sec'), l = b ? RV.lines[Number(b.dataset.i || b.dataset.sec)] : null;
+    if (!l) return;
+    if (b.classList.contains('rv-sec')) l.section = up(b.value).slice(0, 30);
+    else {
+      const q = parseQty(b.value), mark = b.closest('.ls-row').querySelector('.rv-check');
+      if (q > 0) l.qty = q;
+      l.read = false; l.check = false;
+      if (mark) mark.remove();
+    }
+    keepRecv();
+  });
+  $('#rv-came').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
   $('#recv-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const form = ev.currentTarget, err = $('#recv-err');
-    if (up($('#rv-name').value) && !addRecvExtra()) return;
-    const signed = clean($('#rv-signed').value), vendor = clean($('#rv-vendor').value), po = clean($('#rv-po').value);
-    if (!signed) { showErr(err, 'Enter who signed for it.'); $('#rv-signed').focus(); return; }
-    const lines = [];
-    for (const [id, v] of RV.got) {
-      const q = parseQty(v), r = S.requests.get(id);
-      if (!r) continue;
-      if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', r.name || '')); return; }
-      // its name goes along, so what came is still counted if the line is cut or filled before this is sent
-      lines.push({ requestId: Number(id), qty: q, kind: r.kind === 'equipment' ? 'equipment' : 'material', name: r.name || '', unit: r.unit || '', itemId: r.itemId || '',
-        section: r.kind === 'equipment' ? '' : RV.sec.get(id) || '' });
+    if (RV.panel === 'add' && up($('#rv-name').value) && !addRecvExtra()) return;
+    const vendor = clean($('#rv-vendor').value), po = clean($('#rv-po').value);
+    for (const b of $('#rv-came').querySelectorAll('.rv-qty')) {
+      const l = RV.lines[Number(b.dataset.i)], q = parseQty(b.value);
+      if (!l) continue;
+      if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', l.name)); b.focus(); return; }
+      l.qty = q;
     }
-    for (const b of $('#rv-extra').querySelectorAll('.rv-xqty')) {
-      const x = RV.extra[Number(b.dataset.i)], q = parseQty(b.value);
-      if (!x) continue;
-      if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', x.name)); b.focus(); return; }
-      x.qty = q;
-    }
-    for (const x of RV.extra) lines.push({ kind: x.kind, name: x.name, qty: x.qty, unit: x.unit, itemId: x.itemId, newItemId: x.newItemId, type: x.type,
-      section: x.kind === 'equipment' ? '' : up(x.section || '').slice(0, 30) });
-    if (!lines.length && !RV.pics.length) { showErr(err, 'Add a picture or tick what came.'); return; }
-    let at = new Date($('#rv-at').value).getTime();
-    if (!Number.isFinite(at)) at = Date.now();
+    const lines = RV.lines.map(l => {
+      const section = l.kind === 'equipment' ? '' : up(l.section || '').slice(0, 30);
+      if (!l.req) return { kind: l.kind, name: l.name, qty: l.qty, unit: l.unit, itemId: l.itemId, newItemId: l.newItemId, type: l.type, section: section };
+      const r = S.requests.get(l.req), now = r && r.status === 'ordered' ? orderLine(r, l.qty) : l;
+      return { requestId: Number(l.req), qty: l.qty, kind: now.kind, name: now.name, unit: now.unit, itemId: now.itemId, section: now.kind === 'equipment' ? '' : section };
+    });
+    if (!lines.length && !RV.pics.length) { showErr(err, 'Add a picture or add what came.'); return; }
+    const at = Date.now();
     showErr(err, '');
     busy(form, true);
     try {
-      const data = { at: at, day: isoOf(at), vendor: vendor, po: po, invoice: clean($('#rv-invoice').value), signedBy: signed, note: clean($('#rv-note').value),
+      // whoever is signed in received it, at the moment it is saved
+      const data = { at: at, day: isoOf(at), vendor: vendor, po: po, invoice: clean($('#rv-invoice').value), signedBy: S.me ? S.me.name || '' : '', note: clean($('#rv-note').value),
         photos: RV.pics.length, lines: lines };
       const more = RV.pics.map(p => ({ id: p.id, delivery: RV.id, buf: p.buf, w: p.w, h: p.h }));
       const out = await send('mm_delivery_save', { p_id: RV.id, p_data: data }, ['Delivery: {0}', vendor || po || fmtStamp(at)], more);
       for (const p of RV.pics) PHOTOS.set(p.id, p.url);      // already here: no need to read them back
-      RV.pics = []; RV.got = new Map(); RV.extra = []; RV.id = ''; RV.sec = new Map(); RV.flag = new Map(); RV.readGot = new Set();
+      RV.pics = []; RV.lines = []; RV.id = ''; RV.panel = '';
       if (STORE) STORE.del(recvKey()).catch(() => {});
       closeDialog($('#dlg-recv'));
       toast('Delivery saved.', out.queued);
@@ -5513,7 +5550,7 @@
       el('span', { class: 'req-main' }, [
         el('strong', { text: d.vendor || (d.po ? trf('PO {0}', d.po) : 'Delivery') }),
         el('span', { text: [fmtStamp(d.at), d.vendor && d.po ? trf('PO {0}', d.po) : '', d.invoice ? trf('Invoice {0}', d.invoice) : '',
-          d.signedBy ? trf('Signed by {0}', d.signedBy) : ''].filter(Boolean).join(' · ') }),
+          d.signedBy || d.byName ? trf('Received by {0}', d.signedBy || d.byName) : ''].filter(Boolean).join(' · ') }),
         names.length ? el('span', { text: names.join(' · ') }) : null
       ]),
       el('span', { class: 'req-side' }, [
@@ -5581,8 +5618,10 @@
     DV.id = id;
     const run = ++DV.run;
     $('#deliv-heading').textContent = d.vendor || tr('Delivery');
+    // A delivery is received by whoever saves it. An older one may name someone else who signed for it.
     const meta = [
-      [tr('Received'), fmtStamp(d.at)], [tr('PO number'), d.po], [tr('Invoice number'), d.invoice], [tr('Signed by'), d.signedBy], [tr('Logged by'), d.byName], [tr('Notes'), d.note]
+      [tr('Received'), fmtStamp(d.at)], [tr('PO number'), d.po], [tr('Invoice number'), d.invoice], [tr('Received by'), d.signedBy || d.byName],
+      [tr('Logged by'), d.signedBy && d.signedBy !== d.byName ? d.byName : ''], [tr('Notes'), d.note]
     ].filter(m => m[1]);
     const body = [el('dl', { class: 'dv-meta' }, meta.map(m => [el('dt', {}, document.createTextNode(m[0])), el('dd', {}, document.createTextNode(m[1]))]).reduce((a, b) => a.concat(b), []))];
     if (d.wait) body.push(el('span', { class: 'pill s-wait', text: 'Waiting to send' }));
