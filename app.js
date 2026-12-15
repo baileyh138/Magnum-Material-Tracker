@@ -18,7 +18,7 @@
   const S = {
     db: null, user: null, downloads: null, uid: null,
     token: '', me: null, rev: 0, misses: 0, gate: false,
-    requests: new Map(), lists: new Map(), deliveries: new Map(), plan: new Map(), lines: new Map(), people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
+    requests: new Map(), lists: new Map(), deliveries: new Map(), plan: new Map(), lines: new Map(), toIssue: [], people: [], catalog: [], users: [], usersSeen: false, usersLoading: false, usersErr: '',
     reqStatus: 'all', reqRange: '14', reqGroup: '', reqCap: 150, reqWeek: '', reqConfirm: null, reqDelete: null, planOpen: new Set(),
     actTab: 'log', dvQ: '', dvGroup: '', dvOpen: new Map(), area: '', online: true,
     canWrite: false, canWriteKnown: true,
@@ -26,9 +26,9 @@
     log: [], logSeen: false,
     site: null, banner: '',
     q: '', type: '', section: '', status: 'all', sort: 'name', dir: 1,
-    logQ: '', logKind: '', view: 'inventory', viewSet: false
+    logQ: '', logKind: '', undoAll: '', view: 'inventory', viewSet: false
   };
-  const T = { id: null, kind: 'issue', last: null };   // open issue / receive dialog; last: who, where and what the last issue said
+  const T = { id: null };   // open receive dialog
   // A yard count: what was typed and not saved yet, by material. was: what the record held when each count was
   // typed. again: materials the server left alone because they moved after that, which are counted again.
   const CT = { section: '', one: '', vals: new Map(), was: new Map(), again: new Set() };
@@ -105,7 +105,7 @@
     'Removed': 'Eliminado',
     'Note': 'Nota',
     'Unknown material': 'Material desconocido',
-    'Undo': 'Deshacer',
+    'Undo': 'Deshacer', 'Undone': 'Deshecho',
     'From {0}': 'De {0}',
     'To {0}': 'Para {0}',
     'Logged by {0}': 'Registrado por {0}',
@@ -133,7 +133,6 @@
     'Ticket or PO number': 'Número de ticket u orden de compra',
     'Cancel': 'Cancelar',
     'On record now: ': 'En registro ahora: ',
-    ' That is {0} more than is on record.': ' Son {0} más de lo que hay en registro.',
     ' After this: ': ' Después de esto: ',
     'This material is no longer in the inventory.': 'Este material ya no está en el inventario.',
     'Enter a quantity greater than zero.': 'Escribe una cantidad mayor que cero.',
@@ -143,7 +142,6 @@
     'This material was removed from the inventory.': 'Este material fue eliminado del inventario.',
     'Only {0} {1} on record. Receive material or correct the count first.': 'Solo hay {0} {1} en registro. Recibe material o corrige el conteo primero.',
     'The count was saved, but the activity entry could not be written.': 'El conteo se guardó, pero no se pudo escribir el registro de actividad.',
-    'This delivery can\'t be undone because some of it has already been issued.': 'Esta recepción no se puede deshacer porque parte ya se entregó.',
     'Undone. {0} is back to its earlier count.': 'Deshecho. {0} volvió a su conteo anterior.',
     'The material': 'El material',
     'the material': 'el material',
@@ -232,20 +230,20 @@
     'The database turned this down. Try again, and tell the admin if it keeps happening.': 'La base de datos rechazó esto. Inténtalo de nuevo y avisa al administrador si sigue pasando.',
     'Could not reach the inventory. Check the connection and try again.': 'No se pudo conectar con el inventario. Revisa la conexión e inténtalo de nuevo.',
     'Requests': 'Solicitudes', 'Settings': 'Ajustes', 'Request': 'Solicitar', 'Request material': 'Solicitar material',
-    'All requests': 'Todas las solicitudes', 'All': 'Todos', 'Not ordered': 'Sin pedir', 'Ordered': 'Pedido', 'Received': 'Recibido',
+    'All requests': 'Todas las solicitudes', 'All': 'Todos', 'Not ordered': 'Sin pedir', 'Ordered': 'Pedido', 'Received': 'Recibido', 'Received or issued': 'Recibido o entregado',
     'Filter by request status': 'Filtrar por estado de la solicitud', 'Dates': 'Fechas', 'Next 2 weeks': 'Próximas 2 semanas', 'All dates': 'Todas las fechas',
     'Edit request': 'Editar solicitud', 'Send request': 'Enviar solicitud', 'Needed by': 'Se necesita para el',
     'Where it goes or other notes': 'Dónde va u otras notas',
     'In the yard now: {0} {1}': 'En el patio ahora: {0} {1}', 'In the yard: {0} {1}': 'En el patio: {0} {1}',
     'Requested by {0}': 'Solicitado por {0}', 'Needed {0}': 'Para el {0}', 'PO {0}': 'OC {0}', 'Expected {0}': 'Llega el {0}',
     'Past due': 'Atrasado', 'Today, {0}': 'Hoy, {0}', 'Earlier': 'Anteriores',
-    'Mark ordered': 'Marcar como pedido', 'Mark received': 'Marcar como recibido', 'Reopen': 'Reabrir',
+    'Mark ordered': 'Marcar como pedido', 'Reopen': 'Reabrir',
     'Cancel request': 'Cancelar solicitud', 'Cancel this request?': '¿Cancelar esta solicitud?', 'Keep it': 'Conservar',
     'PO number': 'Número de orden de compra', 'Expected on site': 'Fecha esperada en obra', 'Pick the date it is expected.': 'Elige la fecha en que se espera.',
     'Loading requests': 'Cargando solicitudes', 'No requests yet': 'Aún no hay solicitudes', 'No requests match': 'Ninguna solicitud coincide',
     '{0} requests.': '{0} solicitudes.', '{0} request.': '{0} solicitud.', 'Showing {0} of {1} requests.': 'Mostrando {0} de {1} solicitudes.',
     'Request sent.': 'Solicitud enviada.', 'Request saved.': 'Solicitud guardada.', 'Marked ordered.': 'Marcado como pedido.',
-    'Marked received.': 'Marcado como recibido.', 'Back to not ordered.': 'De vuelta a sin pedir.', 'Request cancelled.': 'Solicitud cancelada.',
+    'Back to not ordered.': 'De vuelta a sin pedir.', 'Request cancelled.': 'Solicitud cancelada.',
     'Name the material you need.': 'Escribe el material que necesitas.', 'Pick the date you need it by.': 'Elige la fecha para la que lo necesitas.',
     'Account': 'Cuenta', 'Change password': 'Cambiar contraseña', 'Sign out': 'Cerrar sesión', 'Language': 'Idioma',
     'Export': 'Exportar', 'Requests as CSV': 'Solicitudes en CSV', 'Job name': 'Nombre de la obra', 'Save': 'Guardar', 'Saved.': 'Guardado.',
@@ -305,7 +303,7 @@
     'Keep it': 'Conservar', 'Try again': 'Reintentar', 'Send now': 'Enviar ahora', 'Sign out anyway': 'Cerrar sesión de todos modos',
     'Sending.': 'Enviando.', 'No service yet. It sends by itself when there is.': 'Aún no hay servicio. Se envía solo cuando lo haya.',
     'This phone could not save. Try again.': 'Este teléfono no pudo guardar. Inténtalo de nuevo.',
-    'This line was already ordered, handed out or cut.': 'Esta línea ya fue pedida, entregada o cortada.',
+    'This line was already ordered, issued or cut.': 'Esta línea ya fue pedida, entregada o cortada.',
     'This material is not in the yard list.': 'Este material no está en la lista del patio.',
     'This was already asked for.': 'Esto ya se había solicitado.',
     'The picture is no longer on this phone.': 'La foto ya no está en este teléfono.',
@@ -315,11 +313,11 @@
     'Material list: {0} line': 'Lista de material: {0} línea', 'Material list: {0} lines': 'Lista de material: {0} líneas',
     'Order {0}': 'Pedir {0}', 'From the yard: {0}': 'Del patio: {0}', 'Cut {0}': 'Cortar {0}', 'Received {0}': 'Recibido {0}',
     'Reopen {0}': 'Reabrir {0}', 'Delivery: {0}': 'Entrega: {0}',
-    'From the yard': 'Del patio', 'Cut': 'Cortado', 'On order': 'Ya pedido', 'Also asked': 'Ya solicitado',
+    'In the yard': 'En el patio', 'Cut': 'Cortado', 'On order': 'Ya pedido', 'Also asked': 'Ya solicitado',
     'Already ordered: {0}': 'Ya pedido: {0}', 'Already requested: {0}': 'Ya solicitado: {0}', 'by {0}': 'por {0}',
-    '{0} of {1} received': '{0} de {1} recibido', 'Asked for {0}': 'Se pidió {0}', 'Cut by {0}': 'Cortado por {0}',
-    'Handed out by {0}': 'Entregado por {0}', 'Cut this line?': '¿Cortar esta línea?', 'Take this off the list?': '¿Quitar esto de la lista?',
-    'Reason': 'Motivo', 'Take off': 'Quitar', 'Order': 'Pedir', 'Change': 'Cambiar', 'Mark received': 'Marcar recibido', 'Reopen': 'Reabrir',
+    '{0} of {1} received': '{0} de {1} recibido', '{0} of {1} in the yard': '{0} de {1} en el patio', 'Asked for {0}': 'Se pidió {0}', 'Cut by {0}': 'Cortado por {0}',
+    'Issued by {0}': 'Entregado por {0}', 'Cut this line?': '¿Cortar esta línea?', 'Take this off the list?': '¿Quitar esto de la lista?',
+    'Reason': 'Motivo', 'Take off': 'Quitar', 'Order': 'Pedir', 'Change': 'Cambiar', 'Reopen': 'Reabrir',
     'Edit': 'Editar', 'Order all': 'Pedir todo', 'Sent {0}': 'Enviada {0}', '{0} line': '{0} línea', '{0} lines': '{0} líneas',
     'Single requests': 'Solicitudes sueltas',
     'Not ordered: {0} on {1} line': 'Sin pedir: {0} en {1} línea', 'Not ordered: {0} on {1} lines': 'Sin pedir: {0} en {1} líneas',
@@ -335,9 +333,22 @@
     'Add at least one line.': 'Agrega al menos una línea.', 'List sent.': 'Lista enviada.', 'List saved.': 'Lista guardada.',
     'Name the material you need.': 'Escribe el material que necesitas.', 'Name the equipment you need.': 'Escribe el equipo que necesitas.',
     'Pick the date you need it by.': 'Elige la fecha en que lo necesitas.',
-    'Marked ordered.': 'Marcado como pedido.', 'Marked received.': 'Marcado como recibido.', 'Back to not ordered.': 'De vuelta a sin pedir.',
-    'Line cut.': 'Línea cortada.', 'Taken off the list.': 'Quitado de la lista.', 'Handed out from the yard.': 'Entregado del patio.',
-    'Quantity handed out': 'Cantidad entregada', 'Hand out': 'Entregar',
+    'Marked ordered.': 'Marcado como pedido.', 'Back to not ordered.': 'De vuelta a sin pedir.',
+    'Line cut.': 'Línea cortada.', 'Taken off the list.': 'Quitado de la lista.',
+    'What goes out': 'Lo que sale', 'Requested': 'Solicitado', 'Requested ({0})': 'Solicitado ({0})', 'Search what was requested': 'Buscar en lo solicitado',
+    'Search material or person': 'Buscar material o persona', 'Nothing requested matches': 'Nada de lo solicitado coincide', 'Came in': 'Ya llegó',
+    'Still needed': 'Todavía falta', 'Still to come': 'Falta por llegar', 'Issue ({0})': 'Entregar ({0})', 'Add what goes out.': 'Agrega lo que sale.',
+    'Enter how much of {0} goes out.': 'Escribe cuánto sale de {0}.', 'Only {0} {1} on record.': 'Solo hay {0} {1} en registro.',
+    'Not enough on record. Receive material or correct the count first.': 'No alcanza lo que hay en registro. Recibe material o corrige el conteo primero.',
+    'Issued {0} lines to {1}.': 'Se entregaron {0} líneas a {1}.', 'Issue to {0}: {1} lines': 'Entrega a {0}: {1} líneas',
+    'Issued. The count was short and was corrected.': 'Entregado. El conteo no alcanzaba y se corrigió.', 'Short when issued': 'No alcanzaba al entregar',
+    'Undo all {0} lines?': '¿Deshacer las {0} líneas?', 'Undone. {0} lines are back in the yard.': 'Deshecho. {0} líneas están de vuelta en el patio.',
+    'Issue all': 'Entregar todo', 'Receive all': 'Recibir todo', 'It was already sent.': 'Ya se había enviado.', 'Held for others: {0}': 'Apartado para otros: {0}',
+    'Start over': 'Empezar de nuevo', 'Start over?': '¿Empezar de nuevo?', 'No lines yet.': 'Todavía no hay líneas.', 'Keep for later': 'Guardar para después',
+    'Save pictures only': 'Guardar solo las fotos', 'Already received': 'Ya recibido', 'Undo all ({0})': 'Deshacer todo ({0})',
+    '{0} from this delivery was issued. Undo that in Activity first.': '{0} de esta entrega ya se entregó. Deshaz eso primero en Actividad.',
+    'Issue crews\' requests': 'Entregar lo que piden las cuadrillas',
+    'Another request for this was added. Check the lines.': 'Se agregó otra solicitud de esto. Revisa las líneas.',
     'Receive delivery': 'Recibir entrega', 'Delivery': 'Entrega', 'Deliveries': 'Entregas', 'Take picture': 'Tomar foto',
     'Add from photos': 'Agregar de fotos', 'Vendor': 'Proveedor', 'What came': 'Lo que llegó', 'Add a line': 'Agregar línea',
     'On order ({0})': 'Ya pedido ({0})', 'New': 'Nuevo', 'Section: {0}': 'Sección: {0}', 'Invoice: {0}': 'Factura: {0}',
@@ -345,6 +356,7 @@
     'Search material, PO or person': 'Buscar material, OC o persona', 'Save delivery': 'Guardar entrega',
     'Ordered: {0}': 'Pedido: {0}', 'Nothing on order matches': 'Nada de lo pedido coincide',
     '{0} more. Search to find them.': '{0} más. Busca para encontrarlos.', 'A delivery holds 20 pictures.': 'Una entrega admite 20 fotos.',
+    'A delivery holds 300 lines.': 'Una entrega admite 300 líneas.',
     'That picture could not be read.': 'No se pudo leer esa foto.', 'Name the material.': 'Escribe el material.', 'Name the equipment.': 'Escribe el equipo.',
     'Enter how much came of {0}.': 'Escribe cuánto llegó de {0}.',
     'Add a picture or add what came.': 'Agrega una foto o lo que llegó.', 'Delivery saved.': 'Entrega guardada.',
@@ -365,7 +377,7 @@
     'Pick the first and the last day.': 'Elige el primer y el último día.', 'No deliveries in those dates.': 'No hay entregas en esas fechas.',
     '{0} pictures are too many for one file. Pick fewer days.': '{0} fotos son demasiadas para un archivo. Elige menos días.',
     'Picture {0} of {1}': 'Foto {0} de {1}', 'Backup': 'Respaldo', 'Download backup': 'Descargar respaldo', 'Reading {0}': 'Leyendo {0}',
-    'Saved {0}': 'Guardado {0}', 'Send material lists': 'Enviar listas de material', 'Order, fill and cut requests': 'Pedir, surtir y cortar solicitudes',
+    'Saved {0}': 'Guardado {0}', 'Send material lists': 'Enviar listas de material', 'Order, issue and cut requests': 'Pedir, entregar y cortar solicitudes',
     'Receive deliveries': 'Recibir entregas', 'By day': 'Por día', 'By vendor': 'Por proveedor', 'By PO': 'Por OC', 'No vendor': 'Sin proveedor',
     'No PO': 'Sin OC', '{0} delivery': '{0} entrega', '{0} deliveries': '{0} entregas', 'Section QR': 'QR de sección', 'Notes': 'Notas', 'Put material here': 'Poner material aquí', 'Put in section {0}': 'Poner en la sección {0}',
     'Put {0} in section {1}': 'Poner {0} en la sección {1}', '{0} is in section {1}.': '{0} está en la sección {1}.', 'The material': 'El material',
@@ -381,7 +393,7 @@
     'Usage by cost code': 'Uso por código de costo', 'Nothing was issued in those dates.': 'No se entregó nada en esas fechas.', 'A list holds 400 names.': 'Una lista admite 400 nombres.',
     'Action items': 'Pendientes', 'To order': 'Por pedir', 'Late': 'Con retraso', 'Requested, not ordered': 'Solicitado, sin pedir',
     'Not in the yard list': 'Fuera de la lista del patio', 'Cannot compare': 'No se puede comparar', 'Week of {0}': 'Semana del {0}',
-    'Needs {0}': 'Necesita {0}', 'Handed out: {0}': 'Entregado: {0}', 'Received: {0}': 'Recibido: {0}',
+    'Needs {0}': 'Necesita {0}', 'Issued: {0}': 'Entregado: {0}', 'Received: {0}': 'Recibido: {0}',
     'Requested: {0}': 'Solicitado: {0}', 'Not requested': 'Sin solicitar', 'Counted differently': 'Se cuenta distinto',
     'Print all sections': 'Imprimir todas las secciones', 'On list': 'En la lista', 'Add all': 'Agregar todo', 'Material list ({0})': 'Lista de material ({0})'
   };
@@ -528,7 +540,7 @@
     if (code === 'gone') return 'This was already removed.';
     if (code === 'bad_input') return 'Something in this form was not accepted. Check it and try again.';
     if (code === 'code_taken') return 'That QR code was just put on another material.';
-    if (code === 'undo_used') return 'This delivery can\'t be undone because some of it has already been issued.';
+    if (code === 'undo_used') return trf('{0} from this delivery was issued. Undo that in Activity first.', (e.info && e.info.name) || tr('Material'));
     if (code === 'bad_login') return 'That username and password don\'t match.';
     if (code === 'locked') return 'Too many wrong tries. Wait 15 minutes and try again.';
     if (code === 'bad_username') return 'Usernames are 3 to 30 letters or numbers, with no spaces.';
@@ -543,8 +555,9 @@
     if (code === 'slow_down') return 'Too many test emails. Try again in a few minutes.';
     if (code === 'bad_key') return 'The database key in config.js was not accepted.';
     if (code === 'server' || code === 'refused') return 'The database turned this down. Try again, and tell the admin if it keeps happening.';
-    if (code === 'settled') return 'This line was already ordered, handed out or cut.';
+    if (code === 'settled' || code === 'taken') return 'This line was already ordered, issued or cut.';
     if (code === 'no_item') return 'This material is not in the yard list.';
+    if (code === 'short' && !(e.info && e.info.on != null)) return 'Not enough on record. Receive material or correct the count first.';
     if (code === 'short') return trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info && e.info.on), tr((e.info && e.info.unit) || ''));
     if (code === 'duplicate') return 'This was already asked for.';
     if (code === 'lost') return 'The picture is no longer on this phone.';
@@ -580,6 +593,14 @@
   function showErr(node, msg) { node.textContent = tr(msg); node.hidden = !msg; }
   function busy(form, on) {
     for (const b of form.querySelectorAll('button')) b.disabled = on;
+  }
+  // A form on its way to the server: nothing typed into it now would go with it, so nothing can be.
+  function hold(form, on) { busy(form, on); form.inert = on; }
+  // Its window stays until the answer is here. Closed before that, a "no" would have nobody to show the lines to. The browser
+  // says a little late that a window was closed, so one with a "no" to show is opened again by whoever shows it.
+  function stayWhile(dlg, sending) {
+    dlg.addEventListener('cancel', ev => { if (sending()) ev.preventDefault(); });
+    dlg.addEventListener('close', () => { if (sending() && S.me) openDialog(dlg); });
   }
 
   /* ---------- data: the server ---------- */
@@ -685,7 +706,8 @@
   // phone (outbox.js), which is what the app opens with when there is no service.
   const STORE = window.MMStore && window.MMStore.available() ? window.MMStore : null;
   const MAPS = ['items', 'requests', 'lists', 'plan', 'lines', 'deliveries'];
-  const BASE = { items: new Map(), log: [], requests: new Map(), lists: new Map(), plan: new Map(), lines: new Map(), deliveries: new Map() };
+  // toIssue: what the crews are waiting for that the yard can issue. The server sends it whole, to the people who issue it.
+  const BASE = { items: new Map(), log: [], requests: new Map(), lists: new Map(), plan: new Map(), lines: new Map(), deliveries: new Map(), toIssue: [] };
   // Older rows, read a page at a time when someone asks for them. Kept for this visit only.
   const OLDER = { requests: new Map(), lists: new Map(), deliveries: new Map(), log: [], end: {}, edge: {}, got: {} };
   // ops: changes waiting to be sent (or turned down by the server: state "stuck"). sent: changes the server has
@@ -710,6 +732,42 @@
     return null;
   }
 
+  // Whether two amounts are counted the same way: each, or by the foot. A unit left empty says nothing, so it fits any.
+  // The database has the same rule (mm.same_unit).
+  function sameUnit(a, b) {
+    const x = unitName(up(a).split(' ')[0]), y = unitName(up(b).split(' ')[0]);
+    return !x || !y || x === y;
+  }
+  // How much of a line can be issued: all of it while it is not ordered, and what has come in for it once it is
+  // (mm.issuable). held: it came in for a crew and is in the yard until they get it.
+  function issuable(r) {
+    if (r.kind === 'equipment') return 0;
+    if (r.status === 'open') return num(r.qty);
+    return r.held && (r.status === 'ordered' || r.status === 'received') ? Math.min(num(r.got), num(r.qty)) : 0;
+  }
+  // A request line the way the server sends a line that is waiting to be issued (mm.issue_json).
+  function waitRow(r, it, lists) {
+    const l = r.listId ? lists.get(r.listId) : null;
+    return { id: r.id, itemId: it.id, name: r.name || '', qty: issuable(r), unit: r.unit || '', needed: r.needed || '', note: r.note || '', by: r.by, byName: r.byName || '',
+      list: r.listId || '', where: l ? l.note || '' : '', came: r.status !== 'open' };
+  }
+  // Keeps the waiting lines in step with a line that was changed here.
+  function rewait(V, r) {
+    if (!can('inv_edit') || !(can('req_issue') || can('req_manage')) || !r.crew || tempId(r.id)) return;
+    const it = r.kind === 'equipment' ? null : (r.itemId && V.items.get(r.itemId)) || sameName(V.items, r.name), i = V.toIssue.findIndex(x => x.id === r.id);
+    if (!it || !(issuable(r) > 0)) { if (i >= 0) V.toIssue.splice(i, 1); return; }
+    const row = waitRow(r, it, V.lists);
+    if (i >= 0) V.toIssue[i] = Object.assign({}, row, { where: row.where || V.toIssue[i].where }); else V.toIssue.push(row);
+  }
+  // A line on order that has partly come: what came stays on it, received (mm.split_came). Returns the rest as a line of its own,
+  // under the id given, or null when there is no rest. now: who did it, and when.
+  function partCame(V, r, now, id) {
+    const rest = round4(num(r.qty) - num(r.got)), came = Object.assign({}, r, now, { qty: Math.min(num(r.qty), num(r.got)), status: 'received' });
+    V.requests.set(r.id, came);
+    rewait(V, came);
+    return rest > 0 ? Object.assign({}, r, { id: id, qty: rest, got: 0, held: false, asked: null, unitAsked: null, splitFrom: r.splitFrom || r.id }) : null;
+  }
+
   // How each kind of change shows on screen before the server has it. V holds copies: BASE is never changed here.
   const PATCH = {
     mm_post(V, a, o) {
@@ -719,6 +777,44 @@
       V.log.push({ id: 'p:' + o.id, itemId: it.id, itemName: it.name, unit: it.unit, kind: a.p_kind, qty: q, date: a.p_day || isoOf(o.at),
         who: a.p_who || '', ref: a.p_ref || '', note: a.p_note || '', area: a.p_kind === 'issue' ? a.p_area || '' : '', cost: a.p_kind === 'issue' ? a.p_cost || '' : '',
         at: o.at, by: o.uid, byName: S.me ? S.me.name : '', wait: o.state !== 'sent' });
+    },
+    // What went out in one go. Each line takes its amount off the count and settles the request it is for, as the server
+    // does it (mm.issue_line): all of it, or part of it, with the rest still waiting.
+    mm_issue_save(V, a, o) {
+      const d = a.p_data || {}, by = S.me ? S.me.name : '', wait = o.state !== 'sent', done = new Set();
+      (d.lines || []).forEach((x, i) => {
+        const id = 'p:' + o.id + ':' + i, q = num(x.qty), it = V.items.get(x.itemId) || sameName(V.items, x.name), key = String(x.requestId || '');
+        let ref = '';
+        if (it && key && !done.has(key)) {
+          const w = V.toIssue.find(y => y.id === key), r = V.requests.get(key), whole = r || w;
+          // put on order while this waited to be sent: the crew has it, so it is settled too
+          if (w || (r && mayIssue(r) && (issuable(r) > 0 || (r.status === 'ordered' && !(num(r.got) > 0))))) {
+            done.add(key);
+            ref = up(whole.byName) === up(d.who) ? 'Request' : 'Request: ' + (whole.byName || '');
+            const same = sameUnit(whole.unit, it.unit);
+            if (r) {
+              const qty = num(r.qty), got = num(r.got), rest = round4(!same ? num(x.left) : r.status === 'received' ? Math.min(got, qty) - q : qty - q);
+              const out = { status: 'filled', itemId: it.id, qty: q, got: q, unit: it.unit || r.unit, held: false, statusBy: by, statusAt: o.at, wait: wait };
+              if (rest <= 0) {
+                V.requests.set(key, Object.assign({}, r, out, same ? { asked: q === qty ? r.asked : r.asked == null ? qty : r.asked }
+                  : { asked: r.asked == null ? qty : r.asked, unitAsked: r.unitAsked || r.unit }));
+              } else if (rest < qty) {
+                const left = same ? Math.max(round4(got - q), 0) : Math.min(got, rest);
+                const ask = same && r.unitAsked != null ? round4(num(r.asked) * q / qty) : null;      // asked for in another unit: that is parted along
+                V.requests.set(key, Object.assign({}, r, { qty: same ? round4(qty - q) : rest, got: left, held: !!r.held && left > 0, asked: ask == null ? r.asked : round4(num(r.asked) - ask) }));
+                V.requests.set(id, Object.assign({}, r, out, { id: id, splitFrom: r.splitFrom || r.id, why: '', asked: same ? ask : round4(qty - rest), unitAsked: !same ? r.unit : ask == null ? null : r.unitAsked }));
+              }
+              rewait(V, V.requests.get(key));
+            } else {
+              const rest = same ? round4(num(w.qty) - q) : Math.min(num(w.qty), num(x.left)), n = V.toIssue.indexOf(w);
+              if (rest > 0) V.toIssue[n] = Object.assign({}, w, { qty: rest }); else V.toIssue.splice(n, 1);
+            }
+          }
+        }
+        if (it) V.items.set(it.id, Object.assign({}, it, { used: round4(num(it.used) + q) }));
+        V.log.push({ id: id, itemId: it ? it.id : x.itemId || '', itemName: it ? it.name : x.name || '', unit: it ? it.unit : '', kind: 'issue', qty: q, date: d.day || isoOf(o.at),
+          who: d.who || '', ref: ref, note: d.note || '', area: d.area || '', cost: d.cost || '', at: o.at, by: o.uid, byName: by, issue: a.p_id, wait: wait });
+      });
     },
     // A yard count: a shortage is counted as used and a surplus as received, as the server does it.
     mm_count(V, a, o) {
@@ -767,10 +863,23 @@
     mm_request_save(V, a, o) {
       const id = a.p_id == null ? '' : String(a.p_id), r = V.requests.get(id), d = a.p_data || {};
       if (!r) return;
-      const n = Object.assign({}, r, { kind: d.kind === 'equipment' ? 'equipment' : 'material', itemId: d.itemId || '', name: d.name, qty: d.qty,
-        unit: d.unit || '', needed: d.needed, note: d.note || '', wait: o.state !== 'sent' });
-      if (r.by !== o.uid && num(d.qty) !== num(r.qty)) { n.asked = r.asked == null ? r.qty : r.asked; n.why = d.why || ''; }
+      const same = up(d.name) === up(r.name) && sameUnit(d.unit, r.unit), now = { statusBy: S.me ? S.me.name : '', statusAt: o.at, wait: o.state !== 'sent' };
+      let qty = num(d.qty);
+      // some of it was issued since the form was opened: what was added or taken off counts, on what is left
+      if (d.qtyFrom != null && num(d.qtyFrom) !== num(r.qty) && same
+        && Array.from(V.requests.values()).some(x => x.splitFrom && x.splitFrom === (r.splitFrom || r.id))) qty = round4(num(r.qty) + qty - num(d.qtyFrom));
+      if (qty <= 0) {
+        // nothing more is wanted: the rest is cut, and what has come in for it is kept
+        const rest = r.status === 'ordered' && num(r.got) > 0 ? partCame(V, r, now, 'p:' + o.id) : r;
+        if (rest) { const cut = Object.assign({}, rest, now, { status: 'cancelled' }); V.requests.set(cut.id, cut); rewait(V, cut); }
+        return;
+      }
+      const n = Object.assign({}, r, { kind: d.kind === 'equipment' ? 'equipment' : 'material', itemId: d.itemId || '', name: d.name, qty: qty,
+        unit: d.unit || '', needed: d.needed, note: d.note || '', wait: now.wait });
+      if (same && r.status === 'ordered' && num(r.got) >= qty) { n.status = 'received'; n.statusAt = o.at; }      // all that is wanted of it has come
+      if (r.by !== o.uid && qty !== num(r.qty)) { n.asked = r.asked == null ? r.qty : r.asked; n.why = d.why || ''; }
       V.requests.set(id, n);
+      rewait(V, n);
     },
     mm_list_send(V, a, o) {
       const d = a.p_data || {}, by = S.me ? S.me.name : '', at = num(d.at) || o.at;
@@ -784,12 +893,20 @@
       });
     },
     mm_line_act(V, a, o) {
-      const id = String(a.p_id), r = V.requests.get(id), d = a.p_data || {};
+      const d = a.p_data || {}, now = { statusBy: S.me ? S.me.name : '', statusAt: o.at, wait: o.state !== 'sent' };
+      let r = V.requests.get(String(a.p_id));
       if (!r) return;
-      const n = Object.assign({}, r, { statusBy: S.me ? S.me.name : '', statusAt: o.at, wait: o.state !== 'sent' });
+      if ((a.p_act === 'cut' || a.p_act === 'reopen') && r.status === 'ordered' && num(r.got) > 0) {
+        r = partCame(V, r, now, 'p:' + o.id);      // what has come stays as it is: this is about the rest
+        if (!r) return;
+      }
+      const n = Object.assign({}, r, now);
       if (a.p_act === 'order') { n.status = 'ordered'; n.po = d.po || ''; n.eta = d.eta || null; }
       else if (a.p_act === 'cut') { n.status = 'cancelled'; n.why = d.why || ''; }
-      else if (a.p_act === 'reopen') { n.status = 'open'; n.po = ''; n.eta = null; n.why = ''; }
+      else if (a.p_act === 'reopen') {
+        n.status = 'open'; n.po = ''; n.eta = null; n.why = ''; n.got = 0; n.held = false;
+        if (r.unitAsked != null) { n.qty = r.asked; n.unit = r.unitAsked; n.asked = null; n.unitAsked = null; }      // as it was asked for
+      }
       else if (a.p_act === 'received') { n.status = 'received'; n.got = Math.max(num(r.got), num(r.qty)); }
       else if (a.p_act === 'fill') {
         const q = d.qty == null ? num(r.qty) : num(d.qty), it = (r.itemId && V.items.get(r.itemId)) || sameName(V.items, r.name);
@@ -797,24 +914,30 @@
         if (q !== num(r.qty)) n.asked = r.asked == null ? r.qty : r.asked;
         n.status = 'filled'; n.qty = q; n.got = q;
       }
-      V.requests.set(id, n);
+      V.requests.set(n.id, n);
+      rewait(V, n);
     },
     mm_delivery_save(V, a, o) {
-      const d = a.p_data || {}, by = S.me ? S.me.name : '', cur = V.deliveries.get(a.p_id);
+      const d = a.p_data || {}, by = S.me ? S.me.name : '', cur = V.deliveries.get(a.p_id), hold = d.hold === true;      // see mm_delivery_save
       const head = { at: num(d.at) || o.at, vendor: d.vendor || '', po: d.po || '', invoice: d.invoice || '', signedBy: d.signedBy || '', note: d.note || '' };
       if (cur) { V.deliveries.set(a.p_id, Object.assign({}, cur, head)); return; }      // already counted: only its heading changes
       const lines = [];
       for (const x of d.lines || []) {
         // only a request that is on order is received against: anything else counts as a line of its own, as on the server
-        const q = num(x.qty), r0 = x.requestId ? V.requests.get(String(x.requestId)) : null, r = r0 && r0.status === 'ordered' ? r0 : null;
+        const q = num(x.qty), r0 = x.requestId ? V.requests.get(String(x.requestId)) : null;
+        let r = r0 && r0.status === 'ordered' ? r0 : null;
         if (!r && !x.name) continue;
         const kind = r ? r.kind : x.kind === 'equipment' ? 'equipment' : 'material', name = r ? r.name : x.name || '';
-        const unit = x.unit || (r ? r.unit : '') || '';
-        let item = x.itemId || (r ? r.itemId : '') || '';
+        let unit = x.unit || (r ? r.unit : '') || '';
+        let item = (r && V.items.has(r.itemId) ? r.itemId : '') || x.itemId || '';
         if (kind === 'material') {
           const it = (item && V.items.get(item)) || sameName(V.items, name);
           // where it was put is kept for a material this adds to the yard, and for one that had no section yet
-          if (it) { V.items.set(it.id, Object.assign({}, it, { received: round4(num(it.received) + q), section: it.section || x.section || '' })); item = it.id; }
+          if (it) {
+            V.items.set(it.id, Object.assign({}, it, { received: round4(num(it.received) + q), section: it.section || x.section || '' }));
+            item = it.id;
+            if (r && sameUnit(r.unit, it.unit)) unit = r.unit;
+          }
           else if (x.newItemId) {
             V.items.set(x.newItemId, { id: x.newItemId, name: name, type: x.type || '', unit: unit, section: x.section || '', received: q, used: 0, min: null, code: '', wait: true });
             item = x.newItemId;
@@ -822,10 +945,29 @@
         } else {
           item = '';
         }
-        if (r) {
+        const now = { itemId: item || (r ? r.itemId : ''), po: (r && r.po) || d.po || '', statusBy: by, statusAt: o.at, wait: o.state !== 'sent' };
+        let part = 'p:' + a.p_id + ':' + lines.length;      // a line this parts from the order, until the server has named it
+        if (r && kind === 'material' && !sameUnit(r.unit, unit)) {
+          // Ordered in one unit and counted in another: it covers the whole order, or all but what is still to come (x.left).
+          const left = num(x.left), owed = round4(num(r.qty) - num(r.got));
+          if (left < owed && num(r.got) > 0) { r = partCame(V, r, {}, part); part += ':1'; }
+          if (left >= owed) r = null;      // none of the order is covered by this
+          else {
+            const came = { status: 'received', qty: q, got: q, unit: unit, held: hold && !!r.crew };
+            if (left > 0) {
+              V.requests.set(r.id, Object.assign({}, r, { qty: left, po: now.po }));
+              r = Object.assign({}, r, now, came, { id: part, asked: round4(num(r.qty) - left), unitAsked: r.unit, splitFrom: r.splitFrom || r.id });
+            } else {
+              r = Object.assign({}, r, now, came, { asked: r.asked == null ? num(r.qty) : r.asked, unitAsked: r.unitAsked || r.unit });
+            }
+            V.requests.set(r.id, r);
+            rewait(V, r);
+          }
+        } else if (r) {
           const got = round4(num(r.got) + q);
-          V.requests.set(r.id, Object.assign({}, r, { got: got, itemId: item || r.itemId, status: got >= num(r.qty) || x.done ? 'received' : r.status,
-            po: r.po || d.po || '', statusBy: by, statusAt: o.at, wait: o.state !== 'sent' }));
+          r = Object.assign({}, r, now, { got: got, status: got >= num(r.qty) || x.done ? 'received' : r.status, held: !!r.held || (hold && !!r.crew && kind === 'material') });
+          V.requests.set(r.id, r);
+          rewait(V, r);
         }
         lines.push({ requestId: r ? r.id : '', itemId: item, kind: kind, name: name, qty: q, unit: unit });
       }
@@ -847,7 +989,7 @@
   };
 
   function rebuild() {
-    const V = { log: BASE.log };
+    const V = { log: BASE.log, toIssue: BASE.toIssue };
     for (const k of MAPS) V[k] = BASE[k];
     for (const k of ['requests', 'lists', 'deliveries']) {
       if (!OLDER[k].size) continue;
@@ -862,6 +1004,7 @@
     if (pend.length) {
       for (const k of MAPS) if (V[k] === BASE[k]) V[k] = new Map(BASE[k]);
       V.log = V.log.slice();
+      V.toIssue = V.toIssue.slice();
       for (const o of pend) {
         try { PATCH[o.fn](V, o.args || {}, o); } catch (e) { /* a change that no longer fits what is there shows once it is sent */ }
       }
@@ -869,11 +1012,12 @@
     }
     for (const k of MAPS) S[k] = V[k];
     S.log = V.log;
+    S.toIssue = V.toIssue;
     S.gen = (S.gen || 0) + 1;
   }
 
   function metaNow() {
-    return { v: CACHE_V, rev: S.rev, sig: permSig(S.me), site: S.site, people: S.people, catalog: S.catalog, mail: S.mail || null, mailTo: S.mailTo || [], fullAt: OUT.fullAt };
+    return { v: CACHE_V, rev: S.rev, sig: permSig(S.me), site: S.site, people: S.people, catalog: S.catalog, mail: S.mail || null, mailTo: S.mailTo || [], toIssue: BASE.toIssue, fullAt: OUT.fullAt };
   }
   function everything() {
     const puts = [];
@@ -910,7 +1054,7 @@
       if (MAPS.indexOf(k) < 0) continue;
       const id = k === 'plan' ? v.week : v.id;
       // what was settled long ago is dropped from the phone; it is still on the server and can be read from there
-      if (k === 'requests' && v.status !== 'open' && v.status !== 'ordered' && num(v.statusAt || v.at) < cutReq) { dels.push([k, id]); continue; }
+      if (k === 'requests' && v.status !== 'open' && v.status !== 'ordered' && !v.held && num(v.statusAt || v.at) < cutReq) { dels.push([k, id]); continue; }
       if (k === 'deliveries' && num(v.at) < cutDeliv) { dels.push([k, id]); continue; }
       BASE[k].set(id, v);
     }
@@ -925,7 +1069,8 @@
     S.catalog = Array.isArray(meta.catalog) ? meta.catalog : [];
     S.mail = meta.mail || null;
     S.mailTo = Array.isArray(meta.mailTo) ? meta.mailTo : [];
-    OUT.fullAt = num(meta.fullAt);
+    BASE.toIssue = Array.isArray(meta.toIssue) ? meta.toIssue : [];
+    OUT.fullAt = Array.isArray(meta.toIssue) ? num(meta.fullAt) : 0;      // kept by the app from before it knew these lines: everything is loaded again
     S.canWrite = can('inv_edit');
     S.itemsSeen = true; S.itemsLoaded = true; S.logSeen = true;
     rebuild();
@@ -949,8 +1094,14 @@
     if (gone) syncNow();      // something was sent from elsewhere: load what it changed
     kick(true);
   }
-  function locked(work) {
-    return navigator.locks && navigator.locks.request ? navigator.locks.request('mm-outbox', work) : work();
+  // One change goes out at a time, whichever tab sends it, or the background sender. wait: how long to stand in line for that,
+  // in ms. After it the work is left undone.
+  function locked(work, wait) {
+    if (!navigator.locks || !navigator.locks.request) return work();
+    if (!wait || typeof AbortController !== 'function') return navigator.locks.request('mm-outbox', work);
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), wait);
+    return navigator.locks.request('mm-outbox', { signal: stop.signal }, () => { clearTimeout(t); return work(); })
+      .catch(e => { if (!e || e.name !== 'AbortError') throw e; });
   }
   function opGone(id) {
     const i = OUT.ops.findIndex(o => o.id === id);
@@ -959,21 +1110,23 @@
   // The server took it. It stays laid over BASE until a load brings it back from the server.
   function opSent(id, out) {
     const op = opGone(id);
-    if (op && PATCH[op.fn]) {
+    if (op && PATCH[op.fn] && !(out && out.again)) {      // again: the server had it already, and did nothing
       OUT.sent.push(Object.assign({}, op, { state: 'sent', rev: num(out && out.rev),
         skip: out && Array.isArray(out.skipped) ? out.skipped.map(s => s && s.id) : null }));
     }
   }
   // Asks the server to make one change. Only the database turning it down counts as "no": anything else (no
   // signal, a timeout, a network that answers with its own page) is "no service", and the change waits.
-  async function askDo(op) {
+  async function askDo(op, now) {
     try {
-      return await call('mm_do', { p_op: op.id, p_fn: op.fn, p_args: op.args });
+      return await call('mm_do', { p_op: op.id, p_fn: op.fn, p_args: atOnce(op.args, now) });
     } catch (e) {
       if (e && (e.info || e.code === 'auth')) throw e;
       throw failure('unavailable');
     }
   }
+  // now: what only holds while the person is still looking at the form. It goes with the first try and is never kept.
+  function atOnce(args, now) { return now ? Object.assign({}, args, { p_data: Object.assign({}, args.p_data, now) }) : args; }
   // Text the database cannot keep (half of an emoji left by a cut, a null character from a scanned code) is taken
   // out before a change is saved, so one odd character cannot hold up everything waiting behind it.
   function scrub(v) {
@@ -988,8 +1141,8 @@
   }
   /* A change that can wait for service. It is written to the phone first, then sent. The answer is the server's, or
      { queued: true } when there is no service: the change then shows on screen and goes out by itself later.
-     label: how the change reads in the waiting list, as [text, value, value]. more: pictures that go with it. */
-  async function send(fn, args, label, more) {
+     label: how the change reads in the waiting list, as [text, value, value]. more: pictures that go with it. now: see atOnce. */
+  async function send(fn, args, label, more, now) {
     if (!S.me || !S.token) throw failure('auth');
     args = scrub(args);
     const base = Math.max(OUT.seq + 1, Date.now());
@@ -1007,7 +1160,7 @@
       } catch (e) { /* the phone would not keep it: it can still go out now, if there is service */ }
     }
     if (!kept) {
-      const out = await call('mm_do', { p_op: op.id, p_fn: fn, p_args: args });
+      const out = await call('mm_do', { p_op: op.id, p_fn: fn, p_args: atOnce(args, now) });
       for (const p of pics) {
         const src = more[p.args.p_pos];
         await call('mm_photo_put', Object.assign({}, p.args, { p_b64: window.MMStore ? window.MMStore.b64(src.buf) : '' }));
@@ -1015,7 +1168,8 @@
       syncNow();
       return out;
     }
-    const behind = OUT.ops.some(o => o.state === 'wait');
+    // Changes go out in the order they were made. Pictures only follow their delivery, and nothing stands behind them.
+    const behind = OUT.ops.some(o => o.state === 'wait' && o.kind !== 'photo');
     OUT.ops.push(op, ...pics);
     if (!behind) {
       let out = null, refused = null;
@@ -1024,7 +1178,7 @@
         try { cur = (await STORE.outAll()).find(o => o.id === op.id) || null; } catch (e) { return; }
         if (!cur) { opSent(op.id, null); out = { ok: true }; return; }       // another tab or the background sender got to it first
         try {
-          if (cur.state !== 'stuck') out = await askDo(op);
+          if (cur.state !== 'stuck') out = await askDo(op, now);
           else refused = Object.assign(failure(cur.why || 'server'), { info: cur.info || null });
         } catch (e) {
           if (e.code === 'unavailable' || e.code === 'auth') { if (e.code === 'auth') refused = e; return; }
@@ -1036,7 +1190,7 @@
           return;
         }
         if (out) { try { await STORE.outDel(op.id, null); } catch (e) { /* sending it again changes nothing */ } opSent(op.id, out); }
-      });
+      }, 22000);      // at most one change ahead of it, a picture going up: that ends within the 20 s an answer may take
       if (refused) { rebuild(); schedule(); throw refused; }
       if (out) {
         rebuild(); schedule();
@@ -1062,7 +1216,7 @@
     if (!S.token || !S.me || !STORE) return Promise.resolve();
     if (OUT.running) return OUT.running;
     const mine = S.token, uid = S.me.id;
-    let n = 0;
+    let n = 0, said = 0, fixed = false;      // said: what went out besides pictures, which only follow their delivery
     OUT.running = (async () => {
       let res = null;
       try {
@@ -1072,7 +1226,12 @@
             try { return await rpc(fn, Object.assign({ p_token: mine }, args)); }
             catch (e) { if (e && (e.info || e.code === 'auth')) throw e; throw failure('unavailable'); }
           },
-          onSent: (op, out) => { n++; if (S.token === mine) { opSent(op.id, out); rebuild(); schedule(); } },
+          onSent: (op, out) => {
+            n++;
+            if (op.kind !== 'photo') said++;
+            if (op.fn === 'mm_issue_save' && out && Array.isArray(out.short) && out.short.length) fixed = true;
+            if (S.token === mine) { opSent(op.id, out); rebuild(); schedule(); }
+          },
           onStuck: op => {
             if (S.token !== mine) return;
             const cur = OUT.ops.find(o => o.id === op.id);
@@ -1085,10 +1244,8 @@
       OUT.running = null;
       if (S.token !== mine) return;
       if (res && !res.offline) S.online = true;
-      if (n) {
-        toast(trf(n === 1 ? '{0} change sent.' : '{0} changes sent.', fmt(n)));
-        syncNow();
-      }
+      if (said) toast(fixed ? 'Issued. The count was short and was corrected.' : trf(n === 1 ? '{0} change sent.' : '{0} changes sent.', fmt(n)));
+      if (n) syncNow();
       await refreshOut();
       kick();
     })();
@@ -1106,7 +1263,7 @@
   function resetData() {
     S.rev = 0;
     for (const k of MAPS) BASE[k] = new Map();
-    BASE.log = [];
+    BASE.log = []; BASE.toIssue = [];
     for (const k of ['requests', 'lists', 'deliveries']) OLDER[k] = new Map();
     OLDER.log = []; OLDER.end = {}; OLDER.edge = {}; OLDER.got = {};
     OUT.sent = []; OUT.fullAt = 0;
@@ -1157,6 +1314,9 @@
       if (v.deleted) OLDER.deliveries.delete(v.id);
       take('deliveries', v.id, v, !!v.deleted);
     }
+    // It comes whole whenever a request or a count has changed. A person who does not issue these is never sent it.
+    if (Array.isArray(d.toIssue)) BASE.toIssue = d.toIssue.filter(r => r && r.id && r.itemId);
+    else if (d.full) BASE.toIssue = [];
     S.site = d.site || null;
     if (d.full) S.mail = d.mail && typeof d.mail === 'object' ? d.mail : null;     // the request-email settings: admins only
     // Who a request is emailed to, when the email is a draft the person sends. It comes on a full load and when it changes.
@@ -1223,25 +1383,30 @@
 
   /* ---------- data: writes ---------- */
 
-  async function postTxn(id, kind, qty, extra) {
+  // One material that came in, without a delivery: for someone who keeps the counts and does not receive deliveries.
+  async function postTxn(id, qty, extra) {
     const it = S.items.get(id);
     if (!it) throw userErr('This material was removed from the inventory.');
-    // With no service the server cannot say there is not enough, so the phone checks against what it knows.
-    if (kind === 'issue' && qty > avail(it)) throw userErr(trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(avail(it)), tr(it.unit || '')));
     let out;
     try {
-      out = await send('mm_post', { p_item: id, p_kind: kind, p_qty: qty, p_day: extra.date || null, p_who: extra.who || '', p_ref: extra.ref || '', p_note: extra.note || '', p_area: extra.area || '', p_cost: extra.cost || '' },
-        [kind === 'issue' ? 'Issue {0} {1} of {2}' : 'Receive {0} {1} of {2}', fmt(qty), it.unit || '', it.name || '']);
+      out = await send('mm_post', { p_item: id, p_kind: 'receive', p_qty: qty, p_day: extra.date || null, p_who: extra.who || '', p_ref: extra.ref || '', p_note: extra.note || '', p_area: '', p_cost: '' },
+        ['Receive {0} {1} of {2}', fmt(qty), it.unit || '', it.name || '']);
     } catch (e) {
-      if (e.code === 'short') throw userErr(trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info.on), tr(e.info.unit || '')));
       if (e.code === 'gone') throw userErr('This material was removed from the inventory.');
       throw e;
     }
     return Object.assign({}, it, { queued: !!out.queued });
   }
 
+  // What this person can take back: an issue, and what came in. A material a delivery brought for the first time was added by it.
+  // What a delivery brought is part of an order too, so that takes someone who receives or who orders.
+  function canUndo(e) {
+    if (!S.canWrite) return false;
+    if (e.note === 'Delivery' && (e.kind === 'receive' || e.kind === 'add')) return can('recv') || can('req_manage');
+    return e.kind === 'issue' || e.kind === 'receive';
+  }
   async function undoEntry(entry) {
-    if (entry.kind !== 'issue' && entry.kind !== 'receive') return {};
+    if (!canUndo(entry)) return {};
     return send('mm_undo', { p_log: Number(entry.id) }, ['Undo: {0}', entry.itemName || '']);
   }
 
@@ -1527,11 +1692,15 @@
     if (e.who) parts.push(e.kind === 'receive' ? trf('From {0}', e.who) : e.kind === 'issue' ? trf('To {0}', e.who) : e.who);
     if (e.area) parts.push(e.area);
     if (e.cost) parts.push(e.cost);
-    if (e.ref) parts.push('Ticket ' + e.ref);
+    // an issue that was asked for says so: "Request" when the person who took it had asked, "Request: name" when someone else had
+    const asked = e.kind === 'issue' ? /^Request(?:: (.+))?$/.exec(e.ref || '') : null;
+    if (asked) parts.push(asked[1] ? trf('Requested by {0}', asked[1]) : tr('Requested'));
+    else if (e.ref) parts.push('Ticket ' + e.ref);
     if (e.note) parts.push(tr(e.note));
     return parts.join(' · ');
   }
-  function logEl(e) {
+  // all: how many entries the issue this one starts still has, when there are more than one and this person can undo them together.
+  function logEl(e, all) {
     const k = KIND[e.kind] || KIND.note;
     const q = num(e.qty);
     const sign = e.kind === 'issue' || e.kind === 'remove' ? -1 : e.kind === 'adjust' ? (q < 0 ? -1 : 1) : 1;
@@ -1546,7 +1715,7 @@
     }
     const undo = el('div', { class: 'l-undo' });
     if (tempId(e.id)) undo.append(el('span', { class: 'pill s-wait', text: 'Waiting to send' }));
-    else if (S.canWrite && (e.kind === 'issue' || e.kind === 'receive')) {
+    else if (canUndo(e)) {
       undo.append(el('button', { type: 'button', class: 'btn small quiet', 'data-undo': e.id, text: 'Undo' }));
     }
     row.append(
@@ -1554,8 +1723,19 @@
       el('div', { class: 'l-kind' }, el('span', { class: 'pill ' + k.cls, text: k.label })),
       main, qty, undo
     );
+    if (all > 1 && S.undoAll === e.issue) {
+      row.append(el('div', { class: 'confirm' }, [
+        el('p', {}, document.createTextNode(trf('Undo all {0} lines?', fmt(all)))),
+        el('button', { type: 'button', class: 'btn danger', 'data-undo-yes': e.issue, text: 'Undo' }),
+        el('button', { type: 'button', class: 'btn', 'data-undo-no': e.issue, text: 'Keep it' })
+      ]));
+    } else if (all > 1) {
+      row.append(el('div', { class: 'l-all' }, el('button', { type: 'button', class: 'btn small quiet', 'data-undo-all': e.issue }, document.createTextNode(trf('Undo all ({0})', fmt(all))))));
+    }
     return row;
   }
+  // The entries of one issue that still stand.
+  function issueEntries(id) { return S.log.filter(e => e.kind === 'issue' && e.issue === id && !tempId(e.id)); }
   S.names = {};
   function renderActivity() {
     const words = S.logQ.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1575,7 +1755,13 @@
         el('strong', { text: S.log.length ? 'No activity matches' : 'No activity yet' })
       ]));
     } else {
-      box.replaceChildren(...shown.map(logEl));
+      const left = new Map(), first = new Set();
+      for (const e of S.log) if (e.kind === 'issue' && e.issue && !tempId(e.id)) left.set(e.issue, (left.get(e.issue) || 0) + 1);
+      box.replaceChildren(...shown.map(e => {
+        if (!S.canWrite || e.kind !== 'issue' || !e.issue || tempId(e.id) || first.has(e.issue)) return logEl(e, 0);
+        first.add(e.issue);
+        return logEl(e, left.get(e.issue));
+      }));
     }
     const filtered = words.length > 0 || S.logKind !== '';
     let txt = filtered ? trf('Showing {0} of {1} entries.', fmt(shown.length), fmt(S.log.length)) : trf(S.log.length === 1 ? '{0} entry.' : '{0} entries.', fmt(S.log.length));
@@ -1583,9 +1769,11 @@
     $('#log-older').hidden = !S.logSeen || !!OLDER.end.log || S.log.length < LOG_LIMIT;
     fillWho();
   }
-  // Names offered for "Issued to": the people with accounts, then names typed before.
+  // Names offered for "Issued to": the people who are waiting for something, then the people with accounts and the names typed before.
   function fillWho() {
-    fillDatalist($('#who-list'), Array.from(new Set(S.people.concat(S.log.map(e => e.who)).filter(Boolean))).sort(collator.compare).slice(0, 80));
+    const names = list => Array.from(new Set(list.filter(Boolean))).sort(collator.compare);
+    fillDatalist($('#who-list'), Array.from(new Set(names(S.toIssue.map(r => r.byName))
+      .concat(names(S.people.concat(S.log.filter(e => e.kind === 'issue').map(e => e.who)))))).slice(0, 80));
   }
 
   /* ---------- render: shell ---------- */
@@ -1630,6 +1818,10 @@
     for (const n of [$('#plan-n'), $('#plan-n-b')]) { n.textContent = acts ? fmt(acts) : ''; n.hidden = !acts; }
     $('#req-back').hidden = !reqInside;
     $('#btn-recv').hidden = !can('recv');
+    $('#btn-issue').hidden = !S.canWrite;
+    const ready = S.canWrite ? S.toIssue.filter(r => waitFree(r) > 0).length : 0;
+    $('#issue-n').textContent = ready ? fmt(ready) : '';
+    $('#issue-n').hidden = !ready;
     $('#btn-area').hidden = !S.canWrite;
     renderOut();
     for (const b of document.querySelectorAll('[data-scan]')) b.hidden = !can('inv');
@@ -1650,6 +1842,7 @@
       else renderSettings();
     }
     if ($('#dlg-txn').open) updateTxnPreview();
+    if ($('#dlg-issue').open) issueLive();
   }
 
   // What each page needs. The server enforces the same thing: a page a person may not see gets no data.
@@ -1701,7 +1894,7 @@
     schedule();
   }
 
-  /* ---------- issue / receive dialog ---------- */
+  /* ---------- one material that came in, for someone who does not receive deliveries ---------- */
 
   function updateTxnPreview() {
     const it = S.items.get(T.id);
@@ -1710,40 +1903,22 @@
     if (!it) { box.textContent = tr('This material is no longer in the inventory.'); return; }
     const a = avail(it), qty = parseQty($('#txn-qty').value), unit = it.unit ? ' ' + tr(it.unit) : '';
     box.append(tr('On record now: '), el('strong', { text: fmt(a) + unit }), '.');
-    if (qty > 0) {
-      const next = T.kind === 'issue' ? round4(a - qty) : round4(a + qty);
-      if (next < 0) box.append(trf(' That is {0} more than is on record.', fmt(-next) + unit));
-      else box.append(tr(' After this: '), el('strong', { text: fmt(next) + unit }), '.');
-    }
+    if (qty > 0) box.append(tr(' After this: '), el('strong', { text: fmt(round4(a + qty)) + unit }), '.');
   }
-  function openTxn(id, kind) {
+  function openTxn(id) {
     const it = S.items.get(id);
-    if (!it) return;
-    T.id = id; T.kind = kind;
-    const issue = kind === 'issue';
-    $('#txn-heading').textContent = tr(issue ? 'Issue material' : 'Receive material');
+    if (!it || !can('inv_edit')) return;
+    T.id = id;
     $('#txn-item').textContent = it.name || '';
     $('#txn-qty-label').textContent = it.unit ? trf('Quantity ({0})', tr(it.unit)) : tr('Quantity');
-    $('#txn-who-label').textContent = tr(issue ? 'Issued to' : 'Supplier');
-    $('#txn-ref-wrap').hidden = issue;
-    $('#txn-save').textContent = tr(issue ? 'Issue' : 'Receive');
     $('#txn-qty').value = '';
     $('#txn-date').value = today();
-    // An issue says who took it, where it goes and what it is charged to. The last two are picked from the lists an
-    // admin keeps; a list with nothing in it is not asked for. Handing several things to the same crew, the next issue
-    // starts with what the last one said.
-    const areas = issue ? siteList('areas') : [], costs = issue ? siteList('costs') : [];
-    const again = issue && T.last && Date.now() - T.last.at < 10 * 60000 ? T.last : null;
-    $('#txn-area-wrap').hidden = !areas.length;
-    $('#txn-cost-wrap').hidden = !costs.length;
-    fillSelect($('#txn-area'), [['', '']].concat(areas.map(a => [a, a])), again && areas.indexOf(again.area) >= 0 ? again.area : '');
-    fillSelect($('#txn-cost'), [['', '']].concat(costs.map(a => [a, a])), again && costs.indexOf(again.cost) >= 0 ? again.cost : '');
-    $('#txn-who').value = again ? again.who : '';
+    $('#txn-who').value = '';
     $('#txn-ref').value = '';
     $('#txn-note').value = '';
     showErr($('#txn-err'), '');
     busy($('#txn-form'), false);
-    fillWho();
+    fillVendors();
     updateTxnPreview();
     openDialog($('#dlg-txn'));
     $('#txn-qty').focus();
@@ -1764,20 +1939,12 @@
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#txn-qty').focus(); return; }
     const date = $('#txn-date').value;
     if (!dayOk(date)) { showErr(err, 'Pick the date this happened.'); $('#txn-date').focus(); return; }
-    const issue = T.kind === 'issue', who = clean($('#txn-who').value);
-    const area = issue && !$('#txn-area-wrap').hidden ? $('#txn-area').value : '', cost = issue && !$('#txn-cost-wrap').hidden ? $('#txn-cost').value : '';
-    if (issue && !who) { showErr(err, 'Enter who took it.'); $('#txn-who').focus(); return; }
-    if (issue && !$('#txn-area-wrap').hidden && !area) { showErr(err, 'Pick the building or area.'); $('#txn-area').focus(); return; }
-    if (issue && !$('#txn-cost-wrap').hidden && !cost) { showErr(err, 'Pick the cost code.'); $('#txn-cost').focus(); return; }
     showErr(err, '');
     busy(form, true);
     try {
-      const it = await postTxn(T.id, T.kind, qty, {
-        date: date, who: who, ref: clean($('#txn-ref').value), note: clean($('#txn-note').value), area: area, cost: cost
-      });
-      if (issue) T.last = { who: who, area: area, cost: cost, at: Date.now() };
+      const it = await postTxn(T.id, qty, { date: date, who: clean($('#txn-who').value), ref: clean($('#txn-ref').value), note: clean($('#txn-note').value) });
       closeDialog($('#dlg-txn'));
-      toast(trf(T.kind === 'issue' ? 'Issued {0} {1} of {2}.' : 'Received {0} {1} of {2}.', fmt(qty), tr(it.unit || ''), it.name || 'material'), it.queued);
+      toast(trf('Received {0} {1} of {2}.', fmt(qty), tr(it.unit || ''), it.name || 'material'), it.queued);
     } catch (e) {
       showErr(err, explain(e));
     } finally {
@@ -3025,8 +3192,8 @@
     HEADS.forEach((h, c) => sh.set(H, c, h, st.head));
     let r = H + 1;
     for (const d of list) {
-      const lines = (d.lines || []).length ? d.lines : [null];
-      for (const l of lines) {
+      const came = (d.lines || []).filter(l => !l.undone);      // a line that was undone never came
+      for (const l of came.length ? came : [null]) {
         const q = l && l.requestId ? S.requests.get(l.requestId) : null;
         sh.set(r, 0, stamp(d.at), st.when);
         sh.set(r, 1, d.vendor || '', st.text);
@@ -3237,25 +3404,26 @@
     for (const d of document.querySelectorAll('dialog[open]')) closeDialog(d);
     forgetPhotos();
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
-    RV.pics = []; RV.lines = []; RV.id = ''; RV.panel = ''; LM.lines = []; LM.id = ''; DRAFT.who = null; DRAFT.d = null; DV.id = ''; DV.run++;
+    RV.pics = []; RV.lines = []; RV.id = ''; RV.form = ''; RV.went = false; RV.panel = ''; LM.lines = []; LM.id = ''; DRAFT.who = null; DRAFT.d = null; DV.id = ''; DV.run++;
+    IS.id = ''; IS.lines = []; IS.panel = ''; IS.whoAuto = false; IS.last = null; IS.gen = -1; IS.sending = false; RV.sending = false;
     $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-came, #rv-pics, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-came, #rv-pics, #rv-dup, #is-out, #is-lines, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
-    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #deliv-count, #fill-item, #fill-have, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
+    for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #issue-n, #deliv-count, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
     delete $('#site-input').dataset.sig;
     delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
-    T.last = null; CT.section = ''; CT.one = ''; CT.vals = new Map(); CT.was = new Map(); CT.again = new Set();
-    for (const id of ['#txn-area', '#txn-cost', '#fl-area', '#fl-cost', '#area-list', '#cost-list', '#count-rows']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
+    T.id = null; CT.section = ''; CT.one = ''; CT.vals = new Map(); CT.was = new Map(); CT.again = new Set();
+    for (const id of ['#is-area', '#is-cost', '#area-list', '#cost-list', '#count-rows']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
     for (const id of ['#it-unit', '#rq-unit', '#ln-unit', '#ls-unit', '#rv-unit']) unitReset($(id), '', '');     // a unit of the last person's own does not stay in the box
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.logKind = '';
     S.reqStatus = 'all'; S.reqWeek = ''; S.reqConfirm = null; S.planOpen.clear(); S.usersErr = '';
-    S.actTab = 'log'; S.dvQ = ''; S.area = ''; S.dvOpen.clear();
+    S.actTab = 'log'; S.dvQ = ''; S.area = ''; S.dvOpen.clear(); S.undoAll = '';
     clearSheet(); ACT.key = ''; ACT.by = new Map(); ACT.shown = [];
     $('#q').value = ''; $('#log-q').value = ''; $('#dv-q').value = '';
-    $('#btn-add').hidden = true; $('#btn-request').hidden = true; $('#req-export').hidden = true; $('#btn-recv').hidden = true; $('#out-chip').hidden = true;
+    $('#btn-add').hidden = true; $('#btn-request').hidden = true; $('#req-export').hidden = true; $('#btn-recv').hidden = true; $('#btn-issue').hidden = true; $('#out-chip').hidden = true;
     for (const o of Array.from($('#f-section').options).slice(1)) o.remove();
     showGate('signin', msg || '');
     schedule();
@@ -3322,11 +3490,15 @@
     open: { label: 'Not ordered', cls: 's-open' },
     ordered: { label: 'Ordered', cls: 's-ordered' },
     received: { label: 'Received', cls: 's-received' },
-    filled: { label: 'From the yard', cls: 's-received' },
+    filled: { label: 'Issued', cls: 's-received' },
     cancelled: { label: 'Cut', cls: 's-off' }
   };
   const R = { id: null, kind: 'material' };      // the open "edit line" dialog
   function isLive(r) { return r.status === 'open' || r.status === 'ordered'; }
+  // It came in for the crew, and it is in the yard until they get it.
+  function inYard(r) { const it = r.held && issuable(r) > 0 ? yardItem(r) : null; return !!it && avail(it) > 0; }
+  // Somebody still has something to do about it: ask for it, wait for it, or hand it over.
+  function isDue(r) { return isLive(r) || inYard(r); }
   // The requests this person has in front of them: everyone's, or only their own. Someone who receives deliveries
   // also holds the lines that are on order, whoever asked. Those are for the delivery form and show nowhere else.
   function reqsSeen() {
@@ -3822,6 +3994,7 @@
     attachPicker($('#rq-name'), { on: () => R.kind !== 'equipment', next: '#rq-qty' }),
     attachPicker($('#ls-name'), { on: () => LM.kind !== 'equipment', next: '#ls-qty' }),
     attachPicker($('#rv-name'), { on: () => RV.kind !== 'equipment', next: '#rv-qty' }),
+    attachPicker($('#is-name'), { which: 'yard', next: '#is-qty' }),
     attachPicker($('#ln-name'), { on: () => L.kind !== 'equipment', next: '#ln-qty' }),
     attachPicker($('#ln-item'), { which: 'yard', on: () => can('inv') }),
     attachPicker($('#it-name'), { which: 'new', on: () => E.id == null, next: '#it-type' })
@@ -3833,9 +4006,9 @@
   }
   // One line. o.dated: say when it is needed. o.by: say who asked (a list's heading already does).
   function reqEl(r, o) {
-    const st = RSTAT[r.status] || RSTAT.open, unit = r.unit ? ' ' + tr(r.unit) : '';
     // Asked for before it was in the yard list: found by name once it is. Equipment is not counted in the yard.
-    const it = r.kind === 'equipment' ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
+    const it = yardItem(r), here = inYard(r);
+    const st = here && r.status === 'received' ? { label: 'In the yard', cls: 's-received' } : RSTAT[r.status] || RSTAT.open;
     const row = el('div', { class: 'req', role: 'listitem', 'data-status': r.status });
     const main = el('div', { class: 'req-main' }, el('strong', { text: r.name || '' }));
     const line = [];
@@ -3848,14 +4021,15 @@
     const ord = [];
     if ((r.status === 'ordered' || r.status === 'received') && r.po) ord.push(trf('PO {0}', r.po));
     if (r.status === 'ordered' && r.eta) ord.push(trf('Expected {0}', fmtDay(r.eta)));
-    if (r.status === 'ordered' && num(r.got) > 0) ord.push(trf('{0} of {1} received', fmt(r.got), fmt(r.qty)));
+    if (r.status === 'ordered' && num(r.got) > 0) ord.push(trf(here ? '{0} of {1} in the yard' : '{0} of {1} received', fmt(r.got), fmt(r.qty)));
     if (ord.length) main.append(el('span', { text: ord.join(' · ') }));
-    if (r.asked != null && num(r.asked) !== num(r.qty)) {
-      main.append(el('span', { text: [trf('Asked for {0}', fmt(r.asked) + unit), r.status !== 'cancelled' ? r.why : ''].filter(Boolean).join(' · ') }));
+    const askedIn = r.unitAsked || r.unit || '';      // it can have been asked for in another unit than it was counted in
+    if (r.asked != null && (num(r.asked) !== num(r.qty) || !sameUnit(askedIn, r.unit))) {
+      main.append(el('span', { text: [trf('Asked for {0}', actAmount(r.asked, askedIn)), r.status !== 'cancelled' ? r.why : ''].filter(Boolean).join(' · ') }));
     }
     if (r.status === 'cancelled') main.append(el('span', { text: [r.statusBy ? trf('Cut by {0}', r.statusBy) : '', r.why].filter(Boolean).join(' · ') }));
-    if (r.status === 'filled' && r.statusBy) main.append(el('span', { text: trf('Handed out by {0}', r.statusBy) }));
-    if (it && isLive(r)) main.append(el('span', { text: trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim() }));
+    if (r.status === 'filled' && r.statusBy) main.append(el('span', { text: trf('Issued by {0}', r.statusBy) }));
+    if (it && isLive(r) && !here) main.append(el('span', { text: dots([haveText(it), heldText(it, r.byName)]) }));
     // What else is waiting or on order for the same thing, as far as this person can see.
     const same = r.status === 'open' ? sameLive(r, r.id) : [];
     if (same.length) main.append(el('span', { class: 'req-same', text: sameText(same) }));
@@ -3885,13 +4059,14 @@
       return row;
     }
     const act = el('div', { class: 'req-act' });
+    if (manage && r.status === 'open') act.append(reqBtn('order', r.id, 'Order', 'issue'));
+    if (canReceive(r)) act.append(reqBtn('receive', r.id, 'Receive', 'issue'));
+    if (canIssue(r)) act.append(reqBtn('issue', r.id, 'Issue', 'issue'));
     if (manage) {
       if (r.status === 'open') {
-        act.append(reqBtn('order', r.id, 'Order', 'issue'));
-        if (it && avail(it) > 0 && can('inv_edit')) act.append(reqBtn('fill', r.id, 'From the yard', 'issue'));
         act.append(reqBtn('edit', r.id, 'Change', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
       } else if (r.status === 'ordered') {
-        act.append(reqBtn('received', r.id, 'Mark received', 'issue'), reqBtn('reopen', r.id, 'Not ordered', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
+        act.append(reqBtn('reopen', r.id, 'Not ordered', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
       } else if (r.status !== 'filled') {
         act.append(reqBtn('reopen', r.id, 'Reopen', 'quiet'));
       }
@@ -3903,7 +4078,9 @@
     row.append(act);
     return row;
   }
-  function byNeeded(a, b) { return (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at); }
+  // Lines in the order they were sent. What was parted from a line, because some of it was issued or came in, stays beside it.
+  function byLine(a, b) { return collator.compare(a.splitFrom || a.id, b.splitFrom || b.id) || collator.compare(a.id, b.id); }
+  function byNeeded(a, b) { return (a.needed || '').localeCompare(b.needed || '') || num(a.at) - num(b.at) || byLine(a, b); }
   // How the lines are grouped: by list (as they were sent), by material (what to buy), or by the date they are needed.
   function reqGroup() {
     if (S.reqGroup) return S.reqGroup;
@@ -3928,6 +4105,10 @@
     const draft = mine && open.length ? draftLink(l, open) : '';
     if (draft) side.append(el('a', { class: 'btn small quiet', href: draft, text: 'Email' }));
     const sent = !l.wait && !tempId(l.id) && rows.some(r => !tempId(r.id));
+    // everything on it that came, or that the yard can give, goes on the one window
+    for (const [go, text, some] of [['list-recv', 'Receive all', rows.filter(canReceive)], ['list-issue', 'Issue all', rows.filter(canIssue)]]) {
+      if (some.length > 1) side.append(el('button', { type: 'button', class: 'btn small issue', 'data-req': go, 'data-ids': some.map(r => r.id).join(','), text: text }));
+    }
     if (isAdmin() && sent && S.reqDelete !== 'list:' + l.id) {
       side.append(el('button', { type: 'button', class: 'btn small quiet', 'data-req': 'list-del', 'data-list': l.id, text: 'Delete list' }));
     }
@@ -3944,8 +4125,9 @@
   function renderRequests() {
     const t = today(), end = addDays(t, 13), group = reqGroup();
     const all = reqsSeen();
-    // Next 2 weeks: everything needed from today through 13 days out, plus anything overdue that is still waiting or on order.
-    const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || isLive(r)));
+    // Next 2 weeks: everything needed from today through 13 days out, plus anything overdue that is still waiting, on order, or
+    // in the yard for the crew.
+    const ranged = S.reqRange === 'all' ? all : all.filter(r => r.needed <= end && (r.needed >= t || isDue(r)));
     const counts = { all: 0, open: 0, ordered: 0, received: 0 };
     for (const r of ranged) {
       if (r.status === 'cancelled') continue;
@@ -3974,7 +4156,7 @@
       for (const [id, rows] of by) {
         if (!id) continue;
         const r0 = rows[0];
-        lists.push({ l: S.lists.get(id) || { id: id, by: r0.by, byName: r0.byName, at: r0.at, needed: r0.needed, note: '' }, rows: rows, live: rows.some(isLive) });
+        lists.push({ l: S.lists.get(id) || { id: id, by: r0.by, byName: r0.byName, at: r0.at, needed: r0.needed, note: '' }, rows: rows, live: rows.some(isDue) });
       }
       // lists with something still to do first, soonest needed on top; finished ones after, newest first
       lists.sort((a, b) => (Number(b.live) - Number(a.live)) ||
@@ -3982,7 +4164,7 @@
       for (const g of lists) {
         if (left <= 0) { over += g.rows.length; continue; }
         kids.push(listHead(g.l, g.rows));
-        g.rows.sort((a, b) => (tempId(a.id) || tempId(b.id) ? String(a.id).localeCompare(String(b.id), 'en', { numeric: true }) : num(a.id) - num(b.id)));
+        g.rows.sort(byLine);
         for (const r of g.rows) put(r, {});
       }
       const single = (by.get('') || []).sort(byNeeded);
@@ -3994,7 +4176,7 @@
         const k = thingKeys(r)[0] || r.id;
         if (by.has(k)) by.get(k).push(r); else by.set(k, [r]);
       }
-      const groups = Array.from(by.values(), rows => ({ rows: rows, live: rows.some(isLive) }));
+      const groups = Array.from(by.values(), rows => ({ rows: rows, live: rows.some(isDue) }));
       groups.sort((a, b) => (Number(b.live) - Number(a.live)) || collator.compare(a.rows[0].name || '', b.rows[0].name || ''));
       for (const g of groups) {
         if (left <= 0) { over += g.rows.length; continue; }
@@ -4003,7 +4185,7 @@
         const bits = [];
         if (open.length) bits.push(trf(open.length === 1 ? 'Not ordered: {0} on {1} line' : 'Not ordered: {0} on {1} lines', sumOf(open), fmt(open.length)));
         if (on.length) bits.push(trf('On order: {0}', sumOf(on)));
-        if (it) bits.push(trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim());
+        if (it) bits.push(haveText(it));
         const head = el('div', { class: 'req-list', role: 'listitem' }, [
           el('div', { class: 'req-main' }, [el('strong', { text: r0.name || '' }), bits.length ? el('span', { text: bits.join(' · ') }) : null])
         ]);
@@ -4019,7 +4201,7 @@
       const late = [], upcoming = [], earlier = [];
       for (const r of shown) {
         if (r.needed >= t) upcoming.push(r);
-        else if (isLive(r)) late.push(r);
+        else if (isDue(r)) late.push(r);
         else earlier.push(r);
       }
       late.sort(byNeeded); upcoming.sort(byNeeded); earlier.sort((a, b) => byNeeded(b, a));
@@ -4136,7 +4318,7 @@
   // Two amounts can be compared when they are counted the same way: each, or by the foot.
   const UNIT_KIND = { '': 'each', EA: 'each', EACH: 'each', UNIT: 'each', UNITS: 'each', PC: 'each', PCS: 'each', FT: 'foot', LF: 'foot', FEET: 'foot', FOOT: 'foot' };
   function unitKind(u) { const k = up(u).split(' ')[0]; return UNIT_KIND[k] || k; }
-  // What the yard handed out on a request that was needed in a line's own week: it is with the crew, so it counts
+  // What the yard issued on a request that was needed in a line's own week: it is with the crew, so it counts
   // toward the line. Known only to someone who sees every request.
   const HANDED = { gen: -1, by: new Map() };
   function handedFor(l, it) {
@@ -4155,7 +4337,7 @@
     for (const r of HANDED.by.get(it.id) || []) if ((r.needed || '') >= l.week && (r.needed || '') <= end && unitKind(r.unit) === uk) n += num(r.qty);
     return round4(n);
   }
-  // How far the yard, with what it already handed out for the week, falls short of a line: 0 when it covers it,
+  // How far the yard, with what it already issued for the week, falls short of a line: 0 when it covers it,
   // null when the two cannot be compared.
   function shortBy(l, it) {
     if (!it) return null;
@@ -4186,7 +4368,7 @@
     if (it) {
       const handed = handedFor(l, it), have = round4(avail(it) + handed), gap = shortBy(l, it);
       note(trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim());
-      if (handed > 0) note(trf('Handed out: {0}', actAmount(handed, unit)));
+      if (handed > 0) note(trf('Issued: {0}', actAmount(handed, unit)));
       short = have <= 0 || gap > 0;
     }
     if (o && o.on > 0) note(trf('On order: {0}', actAmount(o.on, unit)));
@@ -4291,7 +4473,7 @@
       need = round4(need);
       const seen = new Map();
       for (const k of g.it ? ['i|' + g.it.id, 'n|' + up(g.it.name)] : [g.key]) for (const r of reqs.get(k) || []) seen.set(r.id, r);
-      // on order, asked for, and already with the crew: handed out from the yard, or (for a thing the yard does not
+      // on order, asked for, and already with the crew: issued from the yard, or (for a thing the yard does not
       // keep) received, on a request that was needed in these weeks
       let on = 0, asked = 0, done = 0, live = 0, ordered = 0;
       const orders = [];
@@ -4371,7 +4553,7 @@
     const bits = [trf('Week of {0}', fmtDay(a.week))];
     if (a.need > 0) bits.push(trf('Needs {0}', actAmount(a.need, a.unit)));
     if (a.have != null) bits.push(trf('In the yard: {0} {1}', fmt(a.have), tr(a.unit || '')).trim());
-    if (a.done > 0) bits.push(trf(a.tied ? 'Handed out: {0}' : 'Received: {0}', actAmount(a.done, a.unit)));
+    if (a.done > 0) bits.push(trf(a.tied ? 'Issued: {0}' : 'Received: {0}', actAmount(a.done, a.unit)));
     if (a.on > 0) bits.push(trf('On order: {0}', actAmount(a.on, a.unit)));
     if (a.asked > 0) bits.push(trf('Requested: {0}', actAmount(a.asked, a.unit)));
     if (a.eta) bits.push(trf('Expected {0}', fmtDay(a.eta)));
@@ -4669,7 +4851,7 @@
     if (!r || tempId(id) || r.status !== 'open') return;
     const mine = !!S.me && r.by === S.me.id;
     if (!(can('req_manage') || (mine && can('req_make')))) return;
-    R.id = id;
+    R.id = id; R.from = num(r.qty);
     $('#rq-name').value = r.name || '';
     $('#rq-qty').value = String(num(r.qty));
     unitReset($('#rq-unit'), r.unit, r.name, r.kind);
@@ -4697,7 +4879,8 @@
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rq-qty').focus(); return; }
     if (!dayOk(needed)) { showErr(err, 'Pick the date you need it by.'); $('#rq-needed').focus(); return; }
     const it = R.kind === 'equipment' ? null : itemByName(name);
-    const data = { kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) };
+    // qtyFrom: the amount the box started with. When some of it was issued meanwhile, what was added or taken off is what counts.
+    const data = { kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, qtyFrom: R.from, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) };
     if (!$('#rq-why-wrap').hidden) data.why = clean($('#rq-why').value);
     showErr(err, '');
     busy(form, true);
@@ -4950,51 +5133,529 @@
       busy(form, false);
     }
   });
-  // Hand it out from the yard instead of ordering it: the yard's count goes down, in the name of the person who asked.
-  const FL = { id: null };
-  function openFill(id) {
-    const r = S.requests.get(id);
-    if (!r || tempId(id) || r.status !== 'open' || !can('req_manage') || !can('inv_edit')) return;
-    const it = (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
-    if (!it) return;
-    FL.id = id;
-    $('#fill-item').textContent = [r.name || '', trf('Requested by {0}', r.byName || ''), amount(r)].join(' · ');
-    // the yard material's own name, when the line calls it something else: that is the count that goes down
-    const own = up(it.name || '') === up(r.name || '') ? '' : it.name;
-    $('#fill-have').textContent = [own, trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim()].filter(Boolean).join(' · ');
-    $('#fl-qty').value = String(Math.min(num(r.qty), avail(it)));
-    const areas = siteList('areas'), costs = siteList('costs');
-    $('#fl-area-wrap').hidden = !areas.length;
-    $('#fl-cost-wrap').hidden = !costs.length;
-    fillSelect($('#fl-area'), [['', '']].concat(areas.map(a => [a, a])), '');
-    fillSelect($('#fl-cost'), [['', '']].concat(costs.map(a => [a, a])), '');
-    showErr($('#fill-err'), '');
-    busy($('#fill-form'), false);
-    openDialog($('#dlg-fill'));
-    if (TOUCH.matches) $('#fill-heading').focus(); else $('#fl-qty').focus();
+
+  /* ---------- issuing: what goes out of the yard, to one person, as one list ---------- */
+
+  // lines: what goes out, in the order it was added. A line may be for a request (req), which it then settles. auto: the app
+  // put the request on it, because the person in "Issued to" is waiting for that material. A line that was picked from what was
+  // requested keeps its request whoever is in "Issued to". ask: the request as it was when the line was added. left: where the
+  // request counts in another unit, how much of it is still needed after this. bad: why the line was not taken.
+  // whoAuto: the app filled in "Issued to". last: what the last issue said, for the next one to the same crew.
+  // sending: it is on its way, and the window waits for the answer.
+  const IS = { id: '', lines: [], panel: '', whoAuto: false, opening: false, sending: false, last: null, gen: -1, went: false };
+
+  // The yard material a request is for.
+  function yardItem(r) { return r.kind === 'equipment' ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name) || null; }
+  // What came in for the crews and is still here, by material. It is theirs: the rest of the count is free for anyone.
+  // Known from the waiting lines and from the requests this person sees.
+  const HELD = { gen: -1, by: new Map() };
+  function heldRows(id) {
+    if (HELD.gen !== S.gen) {
+      const by = new Map(), seen = new Set();
+      const put = (r, item, qty) => {
+        if (!(qty > 0) || seen.has(r.id)) return;
+        seen.add(r.id);
+        const row = { id: r.id, who: up(r.byName), unit: r.unit || '', qty: qty }, a = by.get(item);
+        if (a) a.push(row); else by.set(item, [row]);
+      };
+      for (const r of S.toIssue) if (r.came) put(r, r.itemId, num(r.qty));
+      for (const r of S.requests.values()) { const it = r.held ? yardItem(r) : null; if (it) put(r, it.id, issuable(r)); }
+      HELD.gen = S.gen; HELD.by = by;
+    }
+    return HELD.by.get(id) || [];
   }
-  $('#fill-form').addEventListener('submit', async ev => {
-    ev.preventDefault();
-    const form = ev.currentTarget, err = $('#fill-err'), r = S.requests.get(FL.id), qty = parseQty($('#fl-qty').value);
-    if (!r) { closeDialog($('#dlg-fill')); return; }
-    const it = (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
-    if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#fl-qty').focus(); return; }
-    const area = $('#fl-area-wrap').hidden ? '' : $('#fl-area').value, cost = $('#fl-cost-wrap').hidden ? '' : $('#fl-cost').value;
-    if (!$('#fl-area-wrap').hidden && !area) { showErr(err, 'Pick the building or area.'); $('#fl-area').focus(); return; }
-    if (!$('#fl-cost-wrap').hidden && !cost) { showErr(err, 'Pick the cost code.'); $('#fl-cost').focus(); return; }
-    if (it && qty > avail(it)) { showErr(err, trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(avail(it)), tr(it.unit || ''))); $('#fl-qty').focus(); return; }
+  // What the yard has that is not kept for someone else.
+  function freeFor(it, who) {
+    let n = avail(it);
+    const me = up(who);
+    for (const h of heldRows(it.id)) if (h.who !== me && sameUnit(h.unit, it.unit)) n -= h.qty;
+    return Math.max(round4(n), 0);
+  }
+  // How much of the count came in for people other than this one, in words. but: requests that are not counted in it.
+  function heldText(it, who, but) {
+    const me = up(who);
+    let n = 0;
+    for (const h of heldRows(it.id)) if (h.who !== me && !(but && but.has(h.id)) && sameUnit(h.unit, it.unit)) n += h.qty;
+    n = Math.min(round4(n), avail(it));
+    return n > 0 ? trf('Held for others: {0}', actAmount(n, it.unit)) : '';
+  }
+  // How much the yard can give toward a waiting line. What came in for it is its own. 0 when there is none to give.
+  function waitFree(r) {
+    const it = S.items.get(r.itemId);
+    return !it ? 0 : r.came ? avail(it) : freeFor(it, r.byName);
+  }
+  function mayIssue(r) { return can('inv_edit') && (can('req_manage') || (!!r.crew && can('req_issue'))); }
+  // Whether a line on the Requests page can be received now: it is on order, and not all of it has come.
+  function canReceive(r) { return can('recv') && r.status === 'ordered' && !tempId(r.id) && leftOf(r) > 0; }
+  // Whether a line on the Requests page can be issued now: it is waiting, or it came in, and the yard has some for it.
+  function canIssue(r) {
+    if (tempId(r.id) || !mayIssue(r) || !(issuable(r) > 0)) return false;
+    const it = yardItem(r);
+    return !!it && waitFree({ itemId: it.id, came: r.status !== 'open', byName: r.byName }) > 0;
+  }
+  // A waiting line by its id: from what the crews are waiting for or, for whoever orders, from all the requests.
+  function waiting(id) {
+    const w = S.toIssue.find(r => r.id === id);
+    if (w) return S.items.has(w.itemId) ? w : null;
+    const r = S.requests.get(id);
+    if (!r || tempId(id) || !mayIssue(r) || !(issuable(r) > 0)) return null;
+    const it = yardItem(r);
+    return it ? waitRow(r, it, S.lists) : null;
+  }
+  // Whether the request a line is for was ordered, issued or cut since. A crew's line is sent here only while the yard has some
+  // of the material, so one that was not sent says nothing when the yard had none as far as the server knew. What this phone
+  // counted in that the server does not have yet (a delivery still on its way) is not what the server went by.
+  function askGone(l) {
+    if (waiting(l.req)) return false;
+    const r = S.requests.get(l.req);
+    if (r && mayIssue(r)) return !(issuable(r) > 0);
+    const it = BASE.items.get(l.itemId) || S.items.get(l.itemId);
+    return !it || avail(it) > 0;
+  }
+  function bySoonest(a, b) { return (a.needed || '').localeCompare(b.needed || '') || num(a.id) - num(b.id); }
+
+  function issueLine(it) { return { req: '', itemId: it.id, name: it.name || '', unit: it.unit || '', qty: null, left: null, auto: false, bad: '', ask: null }; }
+  function setAsk(l, r, auto) {
+    l.req = r.id; l.auto = !!auto; l.bad = '';
+    l.ask = { qty: num(r.qty), unit: r.unit || '', byName: r.byName || '', needed: r.needed || '', came: !!r.came };
+  }
+  function dropAsk(l) { l.req = ''; l.auto = false; l.ask = null; l.left = null; }
+  // What is still there for one more line: the count, less what the other lines take and what is kept for others. skip: the line itself.
+  function roomFor(it, r, who, skip) {
+    const here = new Set(IS.lines.map(l => l.req).filter(Boolean)), me = up(r ? r.byName : who);
+    let n = avail(it);
+    for (const l of IS.lines) if (l !== skip && l.itemId === it.id) n -= num(l.qty);
+    if (!r || !r.came) for (const h of heldRows(it.id)) if (h.who !== me && !here.has(h.id) && sameUnit(h.unit, it.unit)) n -= h.qty;
+    return Math.max(round4(n), 0);
+  }
+  // Counts the lines added by hand against what the person in "Issued to" is waiting for: what is needed first before the
+  // rest, a line for each. Only the last takes more than was asked. Lines that were tied this way before start over, so a
+  // change of name or amount is followed.
+  function tieLines() {
+    const who = up($('#is-who').value), once = [], plain = new Map(), out = [];
+    const left = new Map(IS.lines.filter(l => l.auto && l.left != null).map(l => [l.req, l.left]));      // what was typed as still needed stays with its request
+    for (const l of IS.lines) {
+      if (l.auto) dropAsk(l);
+      const twin = l.req ? null : plain.get(l.itemId);
+      if (twin) { if (l.qty != null) twin.qty = round4(num(twin.qty) + l.qty); continue; }
+      if (!l.req) plain.set(l.itemId, l);
+      once.push(l);
+    }
+    const here = new Set(once.map(l => l.req).filter(Boolean));
+    for (const l of once) {
+      out.push(l);
+      const it = l.req || !who ? null : S.items.get(l.itemId);
+      const mine = it ? S.toIssue.filter(r => r.itemId === it.id && up(r.byName) === who && !here.has(r.id)).sort(bySoonest) : [];
+      if (!mine.length) continue;
+      const alike = mine.filter(r => sameUnit(r.unit, it.unit)), use = alike.length ? alike : mine.slice(0, 1);
+      let cur = l, rest = l.qty;
+      for (let i = 0; i < use.length; i++) {
+        const r = use[i];
+        setAsk(cur, r, true);
+        if (left.has(r.id)) cur.left = left.get(r.id);
+        here.add(r.id);
+        if (rest == null || i === use.length - 1 || rest <= num(r.qty)) { cur.qty = rest; break; }
+        cur.qty = num(r.qty);
+        rest = round4(rest - num(r.qty));
+        cur = issueLine(it);
+        out.push(cur);
+      }
+    }
+    IS.lines = out;
+  }
+  // Puts requested lines on the list, each with what the yard has for it. The first one fills in who it goes to.
+  function addAsked(rows) {
+    for (const r of rows) {
+      const it = S.items.get(r.itemId);
+      if (!it || IS.lines.some(l => l.req === r.id) || IS.lines.length >= 200) continue;
+      const room = roomFor(it, r, '', null), same = sameUnit(r.unit, it.unit);
+      if (rows.length > 1 && same && !(room > 0)) continue;      // the lines before it take all the yard has
+      const box = $('#is-who');
+      if ((!box.value.trim() || IS.whoAuto) && !IS.lines.some(l => l.req && !l.auto)) { box.value = r.byName || ''; IS.whoAuto = true; }
+      const l = issueLine(it);
+      setAsk(l, r, false);
+      l.qty = same && room > 0 ? Math.min(num(r.qty), room) : null;
+      IS.lines.push(l);
+    }
+    tieLines();
+  }
+  // A material added by hand goes onto the line it already has, unless that line is for somebody else.
+  function handLine(it) {
+    const who = up($('#is-who').value);
+    return IS.lines.find(l => l.itemId === it.id && (!l.req || up(l.ask && l.ask.byName) === who)) || null;
+  }
+
+  function issuePanel() {
+    $('#is-entry').hidden = IS.panel !== 'add';
+    $('#is-asked').hidden = IS.panel !== 'asked';
+    $('#is-open-add').setAttribute('aria-expanded', String(IS.panel === 'add'));
+    $('#is-open-asked').setAttribute('aria-expanded', String(IS.panel === 'asked'));
+  }
+  function haveText(it) { return trf('In the yard: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim(); }
+  function dots(bits) { return bits.filter(Boolean).join(' · '); }
+  function renderIssue() {
+    $('#is-out').replaceChildren(...IS.lines.map((l, i) => {
+      const it = S.items.get(l.itemId), r = l.req ? waiting(l.req) : null;
+      if (it) { l.name = it.name || ''; l.unit = it.unit || ''; }
+      // ordered, issued or cut while it was on this list: the line stands by itself
+      if (l.req && !r && askGone(l)) { dropAsk(l); l.bad = 'This line was already ordered, issued or cut.'; }
+      if (r) setAskNow(l, r);
+      const a = l.ask, odd = !!a && !sameUnit(a.unit, l.unit);
+      return el('div', { class: 'ls-row', role: 'listitem' }, [
+        el('strong', { class: 'rv-name' }, document.createTextNode(l.name)),
+        el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', value: l.qty == null ? '' : String(l.qty), 'data-i': i, 'aria-label': 'Quantity' }),
+        el('span', { class: 'unit', text: l.unit }),
+        el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' }),
+        el('div', { class: 'req-main rv-more' }, [
+          a ? el('span', {}, [el('span', { class: 'pill ' + (a.came ? 's-received' : 's-open') + ' rv-tag', text: a.came ? 'Came in' : 'Requested' }),
+            document.createTextNode(dots([actAmount(a.qty, a.unit), a.byName, a.needed ? trf('Needed {0}', fmtDay(a.needed)) : '']))]) : null,
+          it ? el('span', { 'data-rec': i }, document.createTextNode(whereText(it, l))) : null,
+          odd ? el('label', { class: 'rv-left' }, [document.createTextNode(tr('Still needed')),
+            el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', value: l.left == null ? '' : String(l.left), 'data-left': i }),
+            el('span', { class: 'unit', text: a.unit })]) : null,
+          l.bad ? el('span', { class: 'rv-bad', text: l.bad }) : null])
+      ]);
+    }));
+    renderAsked();
+    issuePanel();
+    issueFoot();
+    IS.gen = S.gen;
+  }
+  // What the yard has for a line: the count, how much of it came in for other people, and where it is.
+  function whereText(it, l) {
+    const here = new Set(IS.lines.map(x => x.req).filter(Boolean));
+    return dots([haveText(it), heldText(it, l.ask ? l.ask.byName : $('#is-who').value, here), it.section ? trf('Section: {0}', it.section) : '']);
+  }
+  function setAskNow(l, r) { const auto = l.auto, bad = l.bad; setAsk(l, r, auto); l.bad = bad; }
+  // Something is on it: it can be started over, and Issue says how many lines go out.
+  function issueFoot() {
+    $('#is-save').textContent = IS.lines.length ? trf('Issue ({0})', fmt(IS.lines.length)) : tr('Issue');
+    $('#is-over').hidden = !(IS.lines.length || $('#is-note').value.trim() || ($('#is-who').value.trim() && !IS.whoAuto));
+    if ($('#is-over').hidden) $('#is-clear').hidden = true;
+  }
+  // What was requested and the yard can give, that is not on the list yet: by person and list, whoever is in "Issued to" first.
+  function askedRows() {
+    const words = $('#is-find').value.trim().toLowerCase().split(/\s+/).filter(Boolean), here = new Set(IS.lines.map(l => l.req).filter(Boolean)), who = up($('#is-who').value);
+    const all = [];
+    for (const r of S.toIssue) {
+      const it = here.has(r.id) ? null : S.items.get(r.itemId);
+      const room = it ? roomFor(it, r, '', null) : 0;
+      if (room > 0) all.push({ r: r, it: it, room: room });
+    }
+    const rows = words.length ? all.filter(x => { const t = ((x.r.name || '') + ' ' + (x.r.byName || '') + ' ' + (x.r.where || '')).toLowerCase(); return words.every(w => t.includes(w)); }) : all;
+    const groups = new Map();
+    for (const x of rows) {
+      const k = x.r.by + '|' + (x.r.list || x.r.needed);
+      let g = groups.get(k);
+      if (!g) { g = { key: k, byName: x.r.byName || '', needed: x.r.needed || '', where: x.r.where || '', rows: [] }; groups.set(k, g); }
+      g.rows.push(x);
+    }
+    const first = g => Number(!!who && up(g.byName) === who);
+    const out = Array.from(groups.values()).sort((a, b) => first(b) - first(a) || a.needed.localeCompare(b.needed) || collator.compare(a.byName, b.byName));
+    for (const g of out) g.rows.sort((a, b) => num(a.r.id) - num(b.r.id));
+    return { all: all.length, n: rows.length, groups: out };
+  }
+  const ASK_MAX = 80;
+  function renderAsked() {
+    const found = askedRows(), open = $('#is-open-asked'), kids = [];
+    let left = ASK_MAX;
+    for (const g of found.groups) {
+      if (left <= 0) break;
+      const rows = g.rows.slice(0, left);
+      left -= rows.length;
+      kids.push(el('div', { class: 'is-head', role: 'listitem' }, [
+        el('div', { class: 'req-main' }, [el('strong', {}, document.createTextNode(g.byName)), el('span', {}, document.createTextNode(dots([g.needed ? trf('Needed {0}', fmtLongDay(g.needed)) : '', g.where])))]),
+        g.rows.length > 1 ? el('button', { type: 'button', class: 'btn small', 'data-all': g.rows.map(x => x.r.id).join(','), text: 'Add all' }) : null
+      ]));
+      for (const x of rows) {
+        kids.push(el('div', { class: 'rv-pick', role: 'listitem' }, [
+          el('div', { class: 'req-main' }, [el('strong', {}, document.createTextNode(x.r.name || '')),
+            el('span', {}, [x.r.came ? el('span', { class: 'pill s-received rv-tag', text: 'Came in' }) : null,
+              document.createTextNode(dots([actAmount(num(x.r.qty), x.r.unit), x.r.came ? '' : haveText(x.it), x.r.note]))])]),
+          el('button', { type: 'button', class: 'btn small', 'data-add': x.r.id, text: 'Add' })
+        ]));
+      }
+    }
+    $('#is-lines').replaceChildren(...kids);
+    $('#is-none').hidden = kids.length > 0;
+    $('#is-none').textContent = tr('Nothing requested matches');
+    $('#is-more').hidden = found.n <= ASK_MAX;
+    $('#is-more').textContent = trf('{0} more', fmt(found.n - ASK_MAX));
+    open.hidden = found.all === 0;
+    open.textContent = trf('Requested ({0})', fmt(found.all));
+    if (open.hidden && IS.panel === 'asked') IS.panel = '';
+  }
+  // While it is open, the counts and what was requested follow what the server sends. The boxes someone may be typing in are left alone.
+  function issueLive() {
+    if (IS.gen === S.gen) return;
+    IS.gen = S.gen;
+    for (const n of $('#is-out').querySelectorAll('[data-rec]')) {
+      const l = IS.lines[Number(n.dataset.rec)], it = l ? S.items.get(l.itemId) : null, t = it ? whereText(it, l) : '';
+      if (it && n.textContent !== t) n.textContent = t;
+    }
+    renderAsked();
+    issuePanel();
+  }
+  // A line that goes onto the list moves everything below it down. The window is moved along, so the next one is where the finger is.
+  function holdStill(node, work) {
+    const box = node.closest('dialog'), at = node.getBoundingClientRect().top;
+    work();
+    if (box && !node.hidden) box.scrollTop += node.getBoundingClientRect().top - at;
+  }
+
+  // The issue being written is kept on the phone, so closing the window does not lose it.
+  function issueKey() { return 'issue|' + (S.me ? S.me.id : ''); }
+  function keepIssue() {
+    if (!STORE || !S.me || !IS.id) return;
+    const day = $('#is-day').value;
+    const d = { id: IS.id, who: IS.whoAuto && !IS.lines.length ? '' : $('#is-who').value, whoAuto: IS.whoAuto, day: day === today() ? '' : day, at: today(), area: $('#is-area').value, cost: $('#is-cost').value,
+      note: $('#is-note').value, lines: IS.lines, went: IS.went };
+    (d.lines.length || d.who.trim() || d.note.trim() ? STORE.set(issueKey(), d) : STORE.del(issueKey())).catch(() => {});
+  }
+  function keptIssue(d) {
+    const str = (v, n) => (typeof v === 'string' ? v : '').slice(0, n), amt = v => (v == null || !(num(v) > 0) ? null : round4(num(v)));
+    return (Array.isArray(d.lines) ? d.lines.slice(0, 200) : []).filter(x => x && typeof x.itemId === 'string' && x.itemId).map(x => ({
+      req: str(x.req, 30), itemId: x.itemId, name: str(x.name, 140), unit: str(x.unit, 20), qty: amt(x.qty), left: amt(x.left), auto: x.auto === true, bad: '',
+      ask: x.req && x.ask ? { qty: num(x.ask.qty), unit: str(x.ask.unit, 20), byName: str(x.ask.byName, 80), needed: str(x.ask.needed, 10), came: x.ask.came === true } : null
+    }));
+  }
+  function issueNow() { return IS.last && Date.now() - IS.last.at < 10 * 60000 ? IS.last : null; }
+  // Starts empty, but for who, where and what it is charged to when something was issued a moment ago.
+  function freshIssue() {
+    const again = issueNow();
+    IS.id = uuid(); IS.lines = []; IS.panel = ''; IS.whoAuto = !!again; IS.went = false;
+    $('#is-who').value = again ? again.who : '';
+    $('#is-day').value = today();
+    $('#is-note').value = ''; $('#is-find').value = '';
+    $('#is-area').value = again ? again.area : ''; $('#is-cost').value = again ? again.cost : '';
+    if ($('#is-area').selectedIndex < 0) $('#is-area').value = '';
+    if ($('#is-cost').selectedIndex < 0) $('#is-cost').value = '';
+    clearIssueEntry();
+  }
+  function clearIssueEntry() { $('#is-name').value = ''; $('#is-qty').value = ''; issueUnit(); closePickers(); }
+  function issueUnit() {
+    const it = itemByName($('#is-name').value);
+    $('#is-qty-label').textContent = it && it.unit ? trf('Quantity ({0})', tr(it.unit)) : tr('Quantity');
+  }
+  // Whether an issue or a delivery with this number went out, or waits to. The window it was written in can be open again
+  // after that: it keeps the number and can not be sent again (went), so nothing is recorded twice. Start over begins a new one.
+  function wentOut(id) {
+    return S.log.some(e => e.issue === id) || S.deliveries.has(id)
+      || OUT.ops.concat(OUT.sent).some(o => (o.fn === 'mm_issue_save' || o.fn === 'mm_delivery_save') && o.args && o.args.p_id === id);
+  }
+  function issueAgain() {
+    IS.went = true;
+    renderIssue();
+    keepIssue();
+    showErr($('#issue-err'), 'It was already sent.');
+  }
+
+  // add: { item } puts that material on it, { reqs } those requested lines. Anything else just opens it.
+  async function openIssue(add) {
+    if (!can('inv_edit') || IS.opening || $('#dlg-issue').open) return;
+    IS.opening = true;
+    const uid = S.me.id;
+    let d = null;
+    try { d = STORE ? await STORE.get(issueKey()) : null; } catch (e) { d = null; }
+    IS.opening = false;
+    if (!S.me || S.me.id !== uid) return;
+    if (d && (typeof d.id !== 'string' || !d.id || (wentOut(d.id) && d.went !== true))) d = null;
+    // what went out already is not where something new goes: a material or a request brought along starts a new one
+    if (d && d.went === true && add && (add.item || Array.isArray(add.reqs))) d = null;
+    const areas = siteList('areas'), costs = siteList('costs');
+    $('#is-area-wrap').hidden = !areas.length;
+    $('#is-cost-wrap').hidden = !costs.length;
+    fillSelect($('#is-area'), [['', '']].concat(areas.map(a => [a, a])), '');
+    fillSelect($('#is-cost'), [['', '']].concat(costs.map(a => [a, a])), '');
+    freshIssue();
+    if (d) {
+      const str = v => (typeof v === 'string' ? v : '');
+      IS.id = d.id; IS.lines = keptIssue(d); IS.went = d.went === true;
+      if (str(d.who)) { $('#is-who').value = d.who; IS.whoAuto = d.whoAuto === true; }
+      if (dayOk(d.day)) $('#is-day').value = d.day;
+      $('#is-note').value = str(d.note);
+      if (areas.indexOf(d.area) >= 0) $('#is-area').value = d.area;
+      if (costs.indexOf(d.cost) >= 0) $('#is-cost').value = d.cost;
+    }
+    let at = null;
+    const it = add && add.item ? S.items.get(add.item) : null;
+    if (it) {
+      at = handLine(it);
+      if (!at) { at = issueLine(it); IS.lines.push(at); }
+    } else if (add && Array.isArray(add.reqs)) {
+      addAsked(add.reqs.map(waiting).filter(Boolean).sort(bySoonest));
+    }
+    tieLines();
+    showErr($('#issue-err'), IS.went ? 'It was already sent.' : '');
+    hold($('#issue-form'), false);
+    fillWho();
+    renderIssue();
+    if (add) keepIssue();
+    openDialog($('#dlg-issue'));
+    const box = it ? amountBox(it.id) : null;
+    if (box) { box.focus(); box.select(); } else $('#issue-heading').focus();
+  }
+  // The amount box of a material's line, the one still empty first.
+  function amountBox(itemId) {
+    const at = IS.lines.map((l, i) => i).filter(i => IS.lines[i].itemId === itemId);
+    const i = at.find(k => IS.lines[k].qty == null);
+    return at.length ? $('#is-out .rv-qty[data-i="' + (i == null ? at[0] : i) + '"]') : null;
+  }
+  // A line added by hand: only what the yard keeps can go out of it.
+  function addIssueLine() {
+    const err = $('#issue-err'), name = up($('#is-name').value), qty = parseQty($('#is-qty').value), it = itemByName(name);
+    if (!name) { showErr(err, 'Name the material.'); $('#is-name').focus(); return false; }
+    if (!it) { showErr(err, 'This material is not in the yard list.'); $('#is-name').focus(); return false; }
+    if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#is-qty').focus(); return false; }
+    const cur = handLine(it);
+    if (cur) { cur.qty = round4(num(cur.qty) + qty); cur.bad = ''; }
+    else { const l = issueLine(it); l.qty = qty; IS.lines.push(l); }
+    tieLines();
     showErr(err, '');
-    busy(form, true);
+    clearIssueEntry();
+    holdStill($('#is-entry'), renderIssue);
+    keepIssue();
+    return true;
+  }
+  $('#btn-issue').addEventListener('click', () => openIssue());
+  $('#is-open-add').addEventListener('click', () => {
+    IS.panel = IS.panel === 'add' ? '' : 'add';
+    issuePanel();
+    if (IS.panel === 'add') $('#is-name').focus();
+  });
+  $('#is-open-asked').addEventListener('click', () => { IS.panel = IS.panel === 'asked' ? '' : 'asked'; issuePanel(); });
+  $('#is-find').addEventListener('input', () => { renderAsked(); issuePanel(); });
+  $('#is-name').addEventListener('input', issueUnit);
+  $('#is-add').addEventListener('click', () => { if (addIssueLine()) $('#is-name').focus(); });
+  for (const id of ['#is-name', '#is-qty']) {
+    $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.defaultPrevented) { ev.preventDefault(); if (addIssueLine()) $('#is-name').focus(); } });
+  }
+  for (const id of ['#is-who', '#is-find', '#is-note', '#is-day', '#is-out']) $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') ev.preventDefault(); });
+  $('#is-who').addEventListener('input', () => { IS.whoAuto = false; tieLines(); renderIssue(); keepIssue(); });
+  for (const id of ['#is-day', '#is-note', '#is-area', '#is-cost']) $(id).addEventListener('input', () => { issueFoot(); keepIssue(); });
+  $('#is-lines').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-add], [data-all]');
+    if (!b) return;
+    const ids = b.dataset.add ? [b.dataset.add] : b.dataset.all.split(',');
+    addAsked(ids.map(waiting).filter(Boolean));
+    showErr($('#issue-err'), '');
+    holdStill($('#is-asked'), renderIssue);
+    keepIssue();
+  });
+  $('#is-out').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-del]');
+    if (!b) return;
+    IS.lines.splice(Number(b.dataset.del), 1);
+    if (!IS.lines.length && IS.whoAuto && !issueNow()) { $('#is-who').value = ''; IS.whoAuto = false; }
+    renderIssue();
+    keepIssue();
+  });
+  // Nothing is drawn again while an amount is typed. What was wrong with the line goes once it is changed.
+  $('#is-out').addEventListener('input', ev => {
+    const b = ev.target.closest('.rv-qty'), l = b ? IS.lines[Number(b.dataset.i == null ? b.dataset.left : b.dataset.i)] : null;
+    if (!l) return;
+    const q = parseQty(b.value), bad = b.closest('.ls-row').querySelector('.rv-bad');
+    if (b.dataset.i == null) l.left = q > 0 ? q : null; else l.qty = q > 0 ? q : null;
+    l.bad = '';
+    if (bad) bad.remove();
+    keepIssue();
+  });
+  $('#is-over').addEventListener('click', () => { $('#is-clear').hidden = false; $('#is-clear-no').focus(); });
+  $('#is-clear-no').addEventListener('click', () => { $('#is-clear').hidden = true; });
+  $('#is-clear-yes').addEventListener('click', () => {
+    IS.last = null;
+    freshIssue();
+    $('#is-clear').hidden = true;
+    showErr($('#issue-err'), '');
+    renderIssue();
+    keepIssue();
+    $('#issue-heading').focus();
+  });
+  // Says what is wrong under the lines it is about, and goes to the first of them.
+  function issueBad(msg) {
+    renderIssue();
+    showErr($('#issue-err'), msg);
+    const i = IS.lines.findIndex(l => l.bad), box = i < 0 ? null : $('#is-out .rv-qty[data-i="' + i + '"]');
+    if (box) box.focus();
+  }
+  function onRecord(n, unit) { return trf('Only {0} {1} on record.', fmt(n), tr(unit || '')); }
+  stayWhile($('#dlg-issue'), () => IS.sending);
+  $('#issue-form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const form = ev.currentTarget, err = $('#issue-err');
+    if (IS.sending) return;
+    if (IS.went || (IS.id && wentOut(IS.id))) { issueAgain(); return; }      // it went out already: nothing goes twice
+    if (IS.panel === 'add' && up($('#is-name').value) && !addIssueLine()) return;      // something typed and not added yet goes too
+    const who = clean($('#is-who').value), day = $('#is-day').value;
+    const area = $('#is-area-wrap').hidden ? '' : $('#is-area').value, cost = $('#is-cost-wrap').hidden ? '' : $('#is-cost').value;
+    if (!who) { showErr(err, 'Enter who took it.'); $('#is-who').focus(); return; }
+    if (!IS.lines.length) { showErr(err, 'Add what goes out.'); $('#is-open-add').focus(); return; }
+    const none = IS.lines.findIndex(l => !(num(l.qty) > 0));
+    if (none >= 0) { showErr(err, trf('Enter how much of {0} goes out.', IS.lines[none].name)); const box = $('#is-out .rv-qty[data-i="' + none + '"]'); if (box) box.focus(); return; }
+    // dealt with since it was put here, taken off the yard's list, or more than the count: the line says so and nothing goes out
+    const sum = new Map();
+    let msg = '';
+    for (const l of IS.lines) { l.bad = ''; sum.set(l.itemId, round4((sum.get(l.itemId) || 0) + num(l.qty))); }
+    for (const l of IS.lines) {
+      const it = S.items.get(l.itemId);
+      if (!it) { l.bad = 'This material was removed from the inventory.'; msg = msg || l.bad; }
+      else if (sum.get(l.itemId) > avail(it)) { l.bad = onRecord(avail(it), it.unit); msg = 'Not enough on record. Receive material or correct the count first.'; }
+      else if (l.req && askGone(l)) { dropAsk(l); l.bad = 'This line was already ordered, issued or cut.'; msg = msg || l.bad; }
+    }
+    if (msg) { issueBad(msg); keepIssue(); return; }
+    if (!dayOk(day)) { showErr(err, 'Pick the date this happened.'); $('#is-day').focus(); return; }
+    if (!$('#is-area-wrap').hidden && !area) { showErr(err, 'Pick the building or area.'); $('#is-area').focus(); return; }
+    if (!$('#is-cost-wrap').hidden && !cost) { showErr(err, 'Pick the cost code.'); $('#is-cost').focus(); return; }
+    const seen = new Set(IS.lines.map(l => l.req).filter(Boolean));
+    tieLines();      // with the amounts as they are now
+    // a request that nobody has seen on this list yet is not settled by it: it is shown first
+    const more = IS.lines.findIndex(l => l.req && !seen.has(l.req));
+    if (more >= 0) {
+      renderIssue();
+      keepIssue();
+      showErr(err, 'Another request for this was added. Check the lines.');
+      $('#is-out').children[more].scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (IS.lines.length > 200) { renderIssue(); showErr(err, 'A list holds 200 lines. Send this one and start another.'); return; }
+    const lines = IS.lines.map(l => {
+      const x = { itemId: l.itemId, name: l.name, qty: l.qty };
+      if (l.req) { x.requestId = l.req; if (l.ask && !sameUnit(l.ask.unit, l.unit)) x.left = num(l.left); }
+      return x;
+    });
+    const id = IS.id, one = IS.lines.length === 1 ? IS.lines[0] : null, n = String(lines.length);
+    const label = one ? ['Issue {0} {1} of {2}', fmt(one.qty), one.unit, one.name] : ['Issue to {0}: {1} lines', who, n];
+    const said = one ? trf('Issued {0} {1} of {2}.', fmt(one.qty), tr(one.unit), one.name) : trf('Issued {0} lines to {1}.', n, who);
+    // The answer is for this window only while the same issue is on it: the person may have been signed out meanwhile.
+    const back = () => { if (IS.id !== id) return false; IS.sending = false; hold(form, false); return true; };
+    showErr(err, '');
+    IS.sending = true;
+    hold(form, true);
     try {
-      const out = await act(r, 'fill', { qty: qty, area: area, cost: cost }, 'From the yard: {0}');
-      closeDialog($('#dlg-fill'));
-      toast('Handed out from the yard.', out.queued);
+      // at: when it was issued, which the server goes by if this waits on the phone for service
+      const out = await send('mm_issue_save', { p_id: id, p_data: { day: day, who: who, area: area, cost: cost, note: clean($('#is-note').value), lines: lines, at: Date.now() } }, label, null, { live: true });
+      if (!back()) return;
+      if (out.again) { openDialog($('#dlg-issue')); issueAgain(); return; }
+      IS.last = { who: who, area: area, cost: cost, at: Date.now() };
+      IS.id = ''; IS.lines = []; IS.panel = '';
+      if (STORE) STORE.del(issueKey()).catch(() => {});
+      closeDialog($('#dlg-issue'));
+      toast(said, out.queued);
     } catch (e) {
-      showErr(err, explain(e));
-    } finally {
-      busy(form, false);
+      if (!back()) return;
+      openDialog($('#dlg-issue'));
+      const info = e.info || {};
+      if (e.code === 'short' || e.code === 'taken' || e.code === 'gone') {
+        for (const s of Array.isArray(info.short) ? info.short : []) for (const l of IS.lines) if (l.itemId === s.itemId) l.bad = onRecord(num(s.on), s.unit);
+        for (const id of Array.isArray(info.taken) ? info.taken : []) for (const l of IS.lines) if (l.req === String(id)) { dropAsk(l); l.bad = 'This line was already ordered, issued or cut.'; }
+        for (const i of Array.isArray(info.gone) ? info.gone : []) if (IS.lines[i]) IS.lines[i].bad = 'This material was removed from the inventory.';
+        issueBad(e.code === 'gone' ? 'This material was removed from the inventory.' : explain({ code: e.code }));
+        keepIssue();
+        syncNow();
+      } else showErr(err, explain(e));
     }
   });
+
   // Admin: takes out a request line, a whole list or a delivery that was entered by mistake. The server keeps the
   // rows, marked. It needs service: a delete is not something to leave waiting on a phone.
   async function adminDelete(what, id) {
@@ -5015,7 +5676,10 @@
     const b = ev.target.closest('[data-req]');
     if (!b || b.disabled) return;
     const what = b.dataset.req;
-    if (what === 'order-all') { openOrder(String(b.dataset.ids || '').split(',')); return; }
+    const ids = String(b.dataset.ids || '').split(',');
+    if (what === 'order-all') { openOrder(ids); return; }
+    if (what === 'list-issue') { openIssue({ reqs: ids }); return; }
+    if (what === 'list-recv') { openRecv({ reqs: ids }); return; }
     if (what === 'list-del') { S.reqDelete = 'list:' + b.dataset.list; S.reqConfirm = null; schedule(); return; }
     if (what === 'list-del-no') { S.reqDelete = null; schedule(); return; }
     if (what === 'list-del-yes') {
@@ -5037,7 +5701,8 @@
     if (what === 'del-no') { S.reqDelete = null; schedule(); return; }
     if (what === 'edit') { openReq(id); return; }
     if (what === 'order') { openOrder([id]); return; }
-    if (what === 'fill') { openFill(id); return; }
+    if (what === 'issue') { openIssue({ reqs: [id] }); return; }
+    if (what === 'receive') { openRecv({ reqs: [id] }); return; }
     const why = b.closest('.req').querySelector('.cut-why');
     if (what === 'cut') { S.reqConfirm = id; S.reqDelete = null; schedule(); return; }
     if (what === 'cut-no') { if (why) why.blur(); S.reqConfirm = null; schedule(); return; }
@@ -5048,8 +5713,6 @@
         if (why) why.blur();
         S.reqConfirm = null;
         toast(can('req_manage') ? 'Line cut.' : 'Taken off the list.', out.queued);
-      } else if (what === 'received') {
-        toast('Marked received.', (await act(r, 'received', {}, 'Received {0}')).queued);
       } else if (what === 'reopen') {
         toast('Back to not ordered.', (await act(r, 'reopen', {}, 'Reopen {0}')).queued);
       } else if (what === 'del-yes') {
@@ -5067,13 +5730,19 @@
   /* ---------- receiving a delivery: the paperwork and what came ---------- */
 
   // lines: what came, in the order it was added. A line counts against an ordered request (req) or stands alone.
+  // qty is in the yard's unit, and null until it is typed. left: where the request counts in another unit, how much of it
+  // is still to come after this.
   // printed is the line as the paperwork shows it, and read marks a line the reader put there, which the next
-  // reading may change. A line a person adds or changes is theirs, and the reader leaves it alone.
-  // panel: which of the two ways to add a line is open, 'add' or 'order'.
-  const RV = { id: '', pics: [], lines: [], kind: 'material', panel: '' };
+  // reading may change. auto: the amount is what is still owed on the order, which the app filled in: what the paperwork
+  // says comes in its place. A line a person adds or changes is theirs, and the reader leaves it alone.
+  // panel: which of the two ways to add a line is open, 'add' or 'order'. poAuto: the app filled in the PO.
+  // picsOnly: the person said the pictures are saved without lines. sending: it is on its way, and the window waits for
+  // the answer. shrinking: how many pickings of pictures are still being made ready.
+  // form: the delivery form on screen, which keeps this while its number (id) changes after "It was already sent." (went).
+  const RV = { id: '', form: '', pics: [], lines: [], kind: 'material', panel: '', poAuto: false, picsOnly: false, sending: false, shrinking: 0, went: false };
   // The reader is a small server piece beside the database (functions/mm-read-invoice). It is off until its key is
   // set there, so the app asks. What it said last is remembered, so the button is there at once the next time.
-  const READ = { on: kept('mm-read') === '1', asked: 0, busy: false };
+  const READ = { on: kept('mm-read') === '1', asked: 0, busy: false, id: '' };      // id: the delivery being read
   function b64Of(buf) {
     const u = new Uint8Array(buf);
     let s = '';
@@ -5084,11 +5753,15 @@
   function showRead() {
     const b = $('#rv-read');
     b.hidden = !(READ.on && RV.pics.length > 0);
-    b.disabled = READ.busy;
+    b.disabled = READ.busy || RV.shrinking > 0;
     b.textContent = tr(READ.busy ? 'Reading' : 'Read invoice');
     // one filled button at a time on the way down the form: the picture, then the reading, then Save
     b.classList.toggle('primary', !RV.lines.some(l => l.printed));
     $('#rv-shoot').classList.toggle('primary', !RV.pics.length);
+    // a delivery is not saved half read, or without a picture that is still being made ready
+    const now = READ.busy && READ.id === RV.form;
+    if (!RV.sending) $('#rv-save').disabled = now || RV.shrinking > 0;
+    $('#rv-save').textContent = tr(now ? 'Reading' : 'Save delivery');
   }
   async function askReader() {
     if (typeof CFG.reader === 'function') { READ.on = true; return; }
@@ -5177,32 +5850,130 @@
     rows.sort((a, b) => (onPo(b) - onPo(a)) || collator.compare(a.name || '', b.name || ''));
     return { rows: rows, all: all.length };
   }
-  // A line that counts against an ordered request. The request's name goes with it, so what came is still counted
-  // if the request is cut or filled before the delivery is saved.
-  function orderLine(r, qty) {
-    return { req: r.id, kind: r.kind === 'equipment' ? 'equipment' : 'material', name: r.name || '', unit: r.unit || '', itemId: r.itemId || '', newItemId: '', type: '',
-      qty: qty, section: '', printed: '', check: false, read: false };
+  // A line of what came. A material the yard does not list yet is added to it when the delivery is saved, and is named
+  // here so it can be used at once. What the yard does list is counted in the yard's unit.
+  function cameLine(req, kind, name, qty, unit, it) {
+    const fresh = !it && kind !== 'equipment', cat = fresh ? catalogByName(name) : null;
+    return { req: req, kind: kind, name: name, unit: (it && it.unit) || unit || '', itemId: it ? it.id : '', newItemId: fresh ? newItemId() : '',
+      type: cat && cat.type ? cat.type : '', qty: qty, left: null, section: '', printed: '', check: false, read: false, auto: false };
   }
-  // A line that stands alone, tied to the yard material when there is one. A material the yard does not list yet is
-  // added to it when the delivery is saved, and is named here so it can be used at once.
-  function looseLine(kind, name, qty, unit, it) {
-    const cat = it || kind === 'equipment' ? null : catalogByName(name);
-    return { req: '', kind: kind, name: it ? it.name : name, unit: unit || '', itemId: it ? it.id : '', newItemId: it || kind === 'equipment' ? '' : newItemId(),
-      type: cat && cat.type ? cat.type : '', qty: qty, section: '', printed: '', check: false, read: false };
+  // One that counts against an ordered request. The request's name goes with it, so what came is still counted if the
+  // request is cut or issued before the delivery is saved. it: the yard material, for a request that names none.
+  function orderLine(r, qty, it) { return cameLine(r.id, r.kind === 'equipment' ? 'equipment' : 'material', r.name || '', qty, r.unit, yardItem(r) || (r.kind === 'equipment' ? null : it)); }
+  // One that stands alone.
+  function looseLine(kind, name, qty, unit, it) { return cameLine('', kind, it ? it.name : name, qty, unit, it); }
+  function onOrder(id) { const r = id && !tempId(id) ? S.requests.get(id) : null; return r && r.status === 'ordered' ? r : null; }
+  // A line as it stands now. One on order shows the request as it is; once that is cut or issued, the line stands alone.
+  // odd: ordered in one unit and counted in another, so the two amounts cannot be added up.
+  function lineNow(l) {
+    const r = onOrder(l.req), eq = (r || l).kind === 'equipment', name = r ? r.name || '' : l.name;
+    const it = eq ? null : (r && r.itemId && S.items.get(r.itemId)) || (l.itemId && S.items.get(l.itemId)) || itemByName(name) || null;
+    const unit = (it && it.unit) || (r ? r.unit : l.unit) || '';
+    return { r: r, kind: eq ? 'equipment' : 'material', it: it, name: name, unit: unit, odd: !!r && !eq && !sameUnit(r.unit, unit) };
   }
-  function lineKey(l) { return l.req ? 'r:' + l.req : 'x:' + l.kind + ':' + (l.itemId || up(l.name)); }
-  // The ordered request a delivered thing belongs to when none was named: the one line on order for the same yard
-  // material or under the same name, counted in the same unit. With more than one, the line on this PO.
-  function orderFor(kind, itemId, name, unit) {
-    const n = up(name), u = unitName(unit), po = clean($('#rv-po').value).toLowerCase();
-    const here = new Set(RV.lines.map(l => l.req).filter(Boolean));
-    const found = Array.from(S.requests.values()).filter(r => r.status === 'ordered' && !tempId(r.id) && !here.has(r.id)
-      && (r.kind === 'equipment') === (kind === 'equipment') && (!u || !r.unit || unitName(r.unit) === u)
-      && ((!!itemId && r.itemId === itemId) || up(r.name) === n));
-    if (found.length < 2) return found[0] || null;
-    const mine = found.filter(r => po && (r.po || '').toLowerCase() === po);
-    return mine.length === 1 ? mine[0] : null;
+  function thingOf(kind, it, name) { return kind + '|' + (it ? it.id : up(name)); }
+  function lineThing(l) { const x = lineNow(l); return thingOf(x.kind, x.it, x.name); }
+  // What is on order for a thing and not on the form yet, the soonest needed first: the lines on this PO when there are
+  // any, otherwise all of them. One that counts in another unit comes up only when no other does.
+  function ordersFor(kind, it, name, unit) {
+    const n = up(name), po = up($('#rv-po').value), here = new Set(RV.lines.map(l => l.req).filter(Boolean));
+    const all = Array.from(S.requests.values()).filter(r => r.status === 'ordered' && !tempId(r.id) && !here.has(r.id)
+      && (r.kind === 'equipment') === (kind === 'equipment') && ((!!it && r.itemId === it.id) || up(r.name) === n));
+    const on = po ? all.filter(r => up(r.po) === po) : [], found = on.length ? on : all, alike = found.filter(r => sameUnit(r.unit, unit));
+    return (alike.length ? alike : found).sort(bySoonest);
   }
+  // What came of one thing, as lines. It is counted against what is on order for it, a line for each order, and what is over
+  // stands alone. A thing on one order only counts against that one whole. first: the orders it was read as.
+  function cameLines(kind, it, name, unit, qty, first) {
+    const orders = (first || []).concat(ordersFor(kind, it, name, unit).filter(r => !(first || []).includes(r)));
+    if (!orders.length) return [looseLine(kind, name, qty, unit, it)];
+    if (orders.length === 1 || !sameUnit(orders[0].unit, unit)) return [orderLine(orders[0], qty, it)];
+    const out = [];
+    let rest = qty;
+    for (const r of orders) {
+      const n = Math.min(rest, leftOf(r) || num(r.qty));
+      out.push(orderLine(r, n, it));
+      rest = round4(rest - n);
+      if (rest <= 0) return out;
+    }
+    out.push(looseLine(kind, name, rest, unit, it));
+    return out;
+  }
+  // A line from On order starts with what is still owed, unless it has to be counted in another unit.
+  function owedLine(r) {
+    const l = orderLine(r, leftOf(r) || num(r.qty), null);
+    if (lineNow(l).odd) l.qty = null;
+    l.auto = true;
+    return l;
+  }
+  // Counted by now in another unit than the one its amount was typed in (the yard lists the material since): the amount is
+  // emptied, to be counted again. Returns whether it was.
+  function unitMoved(l) {
+    const unit = lineNow(l).unit;
+    if (!l.unit || !unit || sameUnit(l.unit, unit)) return false;
+    l.unit = unit; l.qty = null; l.left = null;
+    return true;
+  }
+  // A person put the amount there: it is theirs from now on.
+  function byHand(l) { l.read = false; l.auto = false; l.check = false; }
+  // What was typed, or asked for from a material: more of a thing that is on the form already goes onto the lines it has.
+  function addCame(kind, it, name, unit, qty) {
+    const key = thingOf(kind, it, name), same = RV.lines.filter(l => lineThing(l) === key);
+    const blank = same.find(l => l.qty == null);
+    if (blank) { blank.qty = qty; byHand(blank); return; }
+    let rest = qty;
+    const put = (l, n) => { if (!(n > 0)) return; l.qty = round4(l.qty + n); byHand(l); rest = round4(rest - n); };
+    for (const l of same) { const x = lineNow(l); if (x.r && !x.odd) put(l, Math.min(rest, Math.max(round4(leftOf(x.r) - l.qty), 0))); }
+    if (!(rest > 0)) return;
+    const more = ordersFor(kind, it, name, unit);
+    if (same.length && !more.length) { put(same.find(l => !lineNow(l).r) || same[same.length - 1], rest); return; }
+    RV.lines.push(...cameLines(kind, it, name, unit, rest));
+  }
+  // Before it is saved: what stands alone and is on order by now counts against the orders. Returns whether any did.
+  function settleLines() {
+    let any = false;
+    for (let i = 0; i < RV.lines.length; i++) {
+      const l = RV.lines[i], x = lineNow(l);
+      if (x.r || l.req) continue;
+      const out = cameLines(x.kind, x.it, x.name, x.unit, l.qty);
+      if (!out[0].req || lineNow(out[0]).odd) continue;
+      out[0].section = l.section; out[0].printed = l.printed;
+      const over = out[out.length - 1];
+      if (!over.req) { over.section = l.section; over.newItemId = l.newItemId; }
+      RV.lines.splice(i, 1, ...out);
+      i += out.length - 1;
+      any = true;
+    }
+    return any;
+  }
+  // The PO fills in by itself when everything that counts against an order is on the same one.
+  function fillPo() {
+    const box = $('#rv-po');
+    if (box.value.trim() && !RV.poAuto) return;
+    const pos = new Set(RV.lines.map(l => onOrder(l.req)).filter(Boolean).map(r => clean(r.po)).filter(Boolean));
+    box.value = pos.size === 1 ? Array.from(pos)[0] : '';
+    RV.poAuto = pos.size === 1;
+  }
+  // A delivery that was saved already: the same invoice number from the same vendor, or on the same PO.
+  function showTwin() {
+    const flat = s => flatWord(up(s)), inv = flat($('#rv-invoice').value), vendor = flat($('#rv-vendor').value), po = flat($('#rv-po').value);
+    const d = !inv ? null : Array.from(S.deliveries.values()).filter(x => x.id !== RV.id && flat(x.invoice) === inv
+      && ((!vendor && !po) || (!!vendor && flat(x.vendor) === vendor) || (!!po && flat(x.po) === po))).sort((a, b) => num(b.at) - num(a.at))[0] || null;
+    const box = $('#rv-dup');
+    box.hidden = !d;
+    if (d) {
+      box.replaceChildren(el('span', { class: 'pill out', text: 'Already received' }), el('span', {}, document.createTextNode(dots([fmtStamp(d.at), d.signedBy || d.byName || '']))));
+    } else box.replaceChildren();
+  }
+  // Something is on it: it can be started over.
+  function recvFoot() {
+    const any = RV.lines.length || RV.pics.length || (!RV.poAuto && $('#rv-po').value.trim()) || ['#rv-vendor', '#rv-invoice', '#rv-note'].some(id => $(id).value.trim());
+    $('#rv-over').hidden = !any;
+    if (!any) $('#rv-clear').hidden = true;
+    if (RV.lines.length || !RV.pics.length) $('#rv-ask').hidden = true;
+  }
+  // The lines changed: what follows from them is brought up to date, and all of it is kept.
+  function recvChanged() { fillPo(); renderRecv(); keepRecv(); }
   function showPanel() {
     $('#rv-entry').hidden = RV.panel !== 'add';
     $('#rv-order').hidden = RV.panel !== 'order';
@@ -5211,25 +5982,25 @@
   }
   function renderRecv() {
     $('#rv-came').replaceChildren(...RV.lines.map((l, i) => {
-      // an ordered line shows the request as it is now; once that is cut or filled, the line stands alone
-      const r = l.req ? S.requests.get(l.req) : null, live = !!r && r.status === 'ordered';
-      const kind = live ? r.kind : l.kind, name = live ? r.name || '' : l.name, unit = live ? r.unit || '' : l.unit, itemId = live ? r.itemId || '' : l.itemId;
-      const it = kind === 'equipment' ? null : (itemId && S.items.get(itemId)) || itemByName(name);
+      const x = lineNow(l), r = x.r;
       // what the line is: on order, new to the yard, to be checked, and where it goes
-      const what = [live ? el('span', { class: 'pill s-ordered rv-tag', text: 'On order' }) : null,
-        !live && kind !== 'equipment' && !it ? el('span', { class: 'pill k-add rv-tag', text: 'New' }) : null,
+      const what = [r ? el('span', { class: 'pill s-ordered rv-tag', text: 'On order' }) : null,
+        x.kind !== 'equipment' && !x.it ? el('span', { class: 'pill k-add rv-tag', text: 'New' }) : null,
         l.check ? el('span', { class: 'pill low rv-tag rv-check', text: 'Check' }) : null,
-        live ? orderText(r, true) : kind === 'equipment' ? tr('Equipment') : it && it.section ? trf('Section: {0}', it.section) : ''
-      ].filter(Boolean).map(x => (typeof x === 'string' ? document.createTextNode(x) : x));
+        dots([r ? orderText(r, true) : x.kind === 'equipment' ? tr('Equipment') : '', x.it && x.it.section ? trf('Section: {0}', x.it.section) : ''])
+      ].filter(Boolean).map(k => (typeof k === 'string' ? document.createTextNode(k) : k));
       return el('div', { class: 'ls-row', role: 'listitem' }, [
-        el('strong', { class: 'rv-name' }, document.createTextNode(name)),
-        el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', value: String(l.qty), 'data-i': i, 'aria-label': 'Quantity' }),
-        el('span', { class: 'unit', text: unit }),
+        el('strong', { class: 'rv-name' }, document.createTextNode(x.name)),
+        el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', value: l.qty == null ? '' : String(l.qty), 'data-i': i, 'aria-label': 'Quantity' }),
+        el('span', { class: 'unit', text: x.unit }),
         el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' }),
         el('div', { class: 'req-main rv-more' }, [
           what.length ? el('span', {}, what) : null,
           l.printed ? el('span', {}, document.createTextNode(trf('Invoice: {0}', l.printed))) : null,
-          needsSection(kind, name, itemId) ? secInput(String(i), l.section, false) : null])
+          x.odd ? el('label', { class: 'rv-left' }, [document.createTextNode(tr('Still to come')),
+            el('input', { type: 'number', class: 'num rv-qty', inputmode: 'decimal', min: '0', step: 'any', value: l.left == null ? '' : String(l.left), 'data-left': i }),
+            el('span', { class: 'unit', text: r.unit })]) : null,
+          needsSection(x.kind, x.name, x.it ? x.it.id : '') ? secInput(String(i), l.section, false) : null])
       ]);
     }));
     const found = recvRows(), shown = found.rows.slice(0, 60), open = $('#rv-open-order');
@@ -5249,56 +6020,79 @@
       el('img', { src: p.url, alt: trf('Picture {0}', String(i + 1)) }),
       el('button', { type: 'button', class: 'btn small', 'data-pic': i, 'aria-label': 'Remove', text: '×' })
     ])));
+    showTwin();
+    recvFoot();
     showRead();
   }
   // What the reader made of the pictures goes onto the form for the person to check: the vendor, PO and invoice
   // number where those are still empty, and a line for each thing that came, counted against the order it belongs
-  // to. It replaces what an earlier reading put there and leaves alone every line a person added or changed.
+  // to. It replaces what an earlier reading put there, and the amounts the app had filled in, and leaves alone every line a
+  // person added or changed. What was put here from On order and is not on the paperwork stays, to be checked.
   function applyRead(out) {
-    const before = new Map();
-    for (const l of RV.lines) if (l.read) before.set(lineKey(l), l);
-    RV.lines = RV.lines.filter(l => !l.read);
-    const thing = l => lineKey(Object.assign({}, l, { req: '' }));
-    const mine = new Set();      // what the person put here, an ordered line under its material as well
-    for (const l of RV.lines) { mine.add(lineKey(l)); mine.add(thing(l)); }
-    const seen = new Map();      // this reading's lines: the same thing printed twice is one line, for a person to check
+    const theirs = l => !l.read && !l.auto && l.qty != null, before = new Map(), owed = new Set(RV.lines.filter(l => l.auto).map(l => l.req));
+    for (const l of RV.lines) if (!theirs(l) && !before.has(lineThing(l))) before.set(lineThing(l), l);
+    const mine = new Set(RV.lines.filter(theirs).map(lineThing));      // what the person put here
     for (const [id, key] of [['#rv-vendor', 'vendor'], ['#rv-po', 'po'], ['#rv-invoice', 'invoice']]) {
-      const v = clean(out[key]);
-      if (v && !$(id).value.trim()) $(id).value = v.slice(0, Number($(id).maxLength) > 0 ? Number($(id).maxLength) : 80);
+      const v = clean(out[key]), auto = id === '#rv-po' && RV.poAuto;
+      if (!v || ($(id).value.trim() && !auto)) continue;
+      $(id).value = v.slice(0, Number($(id).maxLength) > 0 ? Number($(id).maxLength) : 80);
+      if (auto) RV.poAuto = false;
     }
+    const found = new Map();      // by thing: the same one printed twice is one amount, for a person to check
     for (const x of Array.isArray(out.lines) ? out.lines.slice(0, 150) : []) {
       const qty = x ? parseQty(x.qty) : NaN, name = x ? up(x.name).slice(0, 140) : '';
       if (!(qty > 0) || !name) continue;
-      const kind = x.kind === 'equipment' ? 'equipment' : 'material';
-      const it = kind === 'equipment' ? null : (x.itemId && S.items.get(String(x.itemId))) || itemByName(name);
-      let r = x.requestId ? S.requests.get(String(x.requestId)) : null;
-      if (r && (r.status !== 'ordered' || tempId(r.id))) r = null;
-      if (!r) r = orderFor(kind, it ? it.id : '', it ? it.name : name, it ? it.unit : x.unit);
-      const line = r ? orderLine(r, qty) : looseLine(kind, name, qty, unitName(it ? it.unit : x.unit) || 'EA', it);
-      if (mine.has(lineKey(line))) continue;      // already here by hand: the person's line stands
-      const printed = clean(x.printed).slice(0, 160), twin = seen.get(lineKey(line)) || (line.req ? null : seen.get(thing(line)));
-      if (twin) {
-        twin.qty = round4(twin.qty + qty);
-        twin.check = true;
-        if (printed && printed !== twin.printed) twin.printed = (twin.printed ? twin.printed + ' + ' : '') + printed;
-        continue;
+      const r = onOrder(String(x.requestId || '')), kind = (r || x).kind === 'equipment' ? 'equipment' : 'material';
+      const it = kind === 'equipment' ? null : (r && yardItem(r)) || (x.itemId && S.items.get(String(x.itemId))) || itemByName(name) || null;
+      const key = thingOf(kind, it, r ? r.name : name), printed = clean(x.printed).slice(0, 160);
+      if (mine.has(key)) continue;      // already here by hand: the person's line stands
+      // read in the unit it was ordered in, where the yard counts another: how much that is has to be counted
+      const odd = !!it && !sameUnit(x.unit, it.unit), g = found.get(key);
+      if (g) {
+        g.qty = round4(g.qty + qty);
+        g.check = true;
+        g.odd = g.odd || odd;
+        if (r && !g.orders.includes(r)) g.orders.push(r);
+        if (printed && !g.printed.includes(printed)) g.printed.push(printed);
+      } else {
+        found.set(key, { kind: kind, it: it, name: r ? r.name || name : name, unit: unitName(it ? it.unit : x.unit) || (r && r.unit) || 'EA', qty: qty, orders: r ? [r] : [],
+          odd: odd, check: x.check === true, printed: printed ? [printed] : [] });
       }
-      const old = before.get(lineKey(line));
-      line.read = true;
-      line.printed = printed;
-      line.check = x.check === true;
-      if (old) { line.section = old.section || ''; if (old.newItemId && line.newItemId) line.newItemId = old.newItemId; }
-      RV.lines.push(line);
-      seen.set(lineKey(line), line); seen.set(thing(line), line);
+    }
+    RV.lines = RV.lines.map(l => {
+      if (theirs(l)) return l;
+      if (found.has(lineThing(l)) || (l.read && !l.auto)) return null;
+      if (!l.auto || !found.size) return l;
+      const r = l.read ? onOrder(l.req) : null, keep = r ? Object.assign(owedLine(r), { section: l.section, newItemId: l.newItemId }) : l;
+      keep.check = true;
+      return keep;
+    }).filter(Boolean);
+    for (const [key, g] of found) {
+      const lines = cameLines(g.kind, g.it, g.name, g.unit, g.qty, g.orders), old = before.get(key);
+      const left = lines.reduce((n, l) => n + (l.req ? leftOf(S.requests.get(l.req)) : 0), 0);
+      if (g.odd) {
+        const r = onOrder(lines[0].req);
+        lines.length = 1;
+        lines[0].qty = null;
+        if (r && lineNow(lines[0]).odd && leftOf(r) > g.qty) lines[0].left = round4(leftOf(r) - g.qty);
+      }
+      for (const l of lines) {
+        l.read = true;
+        l.auto = !!l.req && owed.has(l.req);
+        l.check = g.check || g.odd || (left > 0 && g.qty > left);      // more than was ordered is looked at too
+        if (old) { l.section = old.section || ''; if (old.newItemId && l.newItemId) l.newItemId = old.newItemId; }
+      }
+      lines[0].printed = g.printed.join(' + ').slice(0, 300);
+      RV.lines.push(...lines);
     }
     $('#rv-find').value = '';
-    renderRecv();
-    keepRecv();
+    recvChanged();
   }
   async function readInvoice() {
     if (READ.busy || !RV.pics.length || !can('recv')) return;
-    const err = $('#recv-err'), id = RV.id, mine = S.token;
-    READ.busy = true;
+    const err = $('#recv-err'), form = RV.form, mine = S.token;
+    READ.busy = true; READ.id = form;
+    $('#rv-ask').hidden = true;
     showRead();
     showErr(err, '');
     try {
@@ -5321,12 +6115,12 @@
         if (out.error === 'auth' && S.token === mine) signedOut('Your sign-in ended. Sign in again.');
         throw failure(out.error);
       }
-      if (S.token !== mine || RV.id !== id || !$('#dlg-recv').open) return;      // the form moved on while it was read
+      if (S.token !== mine || RV.form !== form) return;      // saved, or started over, while it was read
       applyRead(out || {});
       if (!out || !Array.isArray(out.lines) || !out.lines.length) showErr(err, 'No lines were found in the pictures.');
     } catch (e) {
       if (e && e.code === 'read_off') { READ.on = false; keep('mm-read', ''); }
-      if (S.token === mine && RV.id === id) showErr(err, e && e.code === 'unavailable' ? 'No service. The invoice was not read.' : explain(e));
+      if (S.token === mine && RV.form === form) showErr(err, e && e.code === 'unavailable' ? 'No service. The invoice was not read.' : explain(e));
     } finally {
       READ.busy = false;
       showRead();
@@ -5343,8 +6137,10 @@
   function recvKey() { return 'recv|' + (S.me ? S.me.id : ''); }
   function keepRecv() {
     if (!STORE || !S.me || !RV.id) return;
-    const d = { id: RV.id, lines: RV.lines, pics: RV.pics.map(p => ({ id: p.id, w: p.w, h: p.h })), invoice: $('#rv-invoice').value,
-      vendor: $('#rv-vendor').value, po: $('#rv-po').value, note: $('#rv-note').value };
+    // A line on an order counted in another unit keeps its amount where the app before this one does not look: should that one
+    // come back, it leaves the line off instead of reading the amount in the order's unit.
+    const d = { id: RV.id, lines: RV.lines.map(l => (lineNow(l).odd ? Object.assign({}, l, { qty: null, oddQty: l.qty }) : l)), pics: RV.pics.map(p => ({ id: p.id, w: p.w, h: p.h })),
+      invoice: $('#rv-invoice').value, vendor: $('#rv-vendor').value, po: $('#rv-po').value, poAuto: RV.poAuto, note: $('#rv-note').value, went: RV.went };
     const any = d.lines.length || d.pics.length || d.vendor.trim() || d.po.trim() || d.invoice.trim() || d.note.trim();
     (any ? STORE.set(recvKey(), d) : STORE.del(recvKey())).catch(() => {});
   }
@@ -5352,13 +6148,13 @@
   // The lines of a kept delivery, whichever version of the app kept it: this one keeps them as one list, the one
   // before kept the ordered lines ticked (got, sec, flag, readGot) apart from the rest (extra).
   function keptLines(d) {
-    const out = [], str = (v, n) => (typeof v === 'string' ? v : '').slice(0, n);
+    const out = [], str = (v, n) => (typeof v === 'string' ? v : '').slice(0, n), amt = v => (num(v) > 0 ? round4(num(v)) : null);
     const loose = x => ({ req: '', kind: x.kind === 'equipment' ? 'equipment' : 'material', name: up(x.name).slice(0, 140), unit: str(x.unit, 20), itemId: str(x.itemId, 80),
-      newItemId: str(x.newItemId, 40), type: str(x.type, 40), qty: round4(num(x.qty)), section: up(str(x.section, 30)), printed: clean(str(x.printed, 160)),
-      check: x.check === true, read: x.read === true && x.hand !== true });
-    const whole = x => !!x && typeof x.name === 'string' && !!up(x.name) && num(x.qty) > 0;
+      newItemId: str(x.newItemId, 40), type: str(x.type, 40), qty: amt(x.qty == null ? x.oddQty : x.qty), left: amt(x.left), section: up(str(x.section, 30)), printed: clean(str(x.printed, 300)),
+      check: x.check === true, read: x.read === true && x.hand !== true, auto: x.auto === true });
+    const whole = x => !!x && typeof x.name === 'string' && !!up(x.name);      // an amount that was cleared, or is still to be typed, stays empty
     if (Array.isArray(d.lines)) {
-      for (const x of d.lines.slice(0, 300)) if (whole(x)) out.push(Object.assign(loose(x), { req: str(x.req, 30) }));
+      for (const x of d.lines.slice(0, 300)) if (whole(x)) { const l = Object.assign(loose(x), { req: str(x.req, 30) }); unitMoved(l); out.push(l); }
       return out;
     }
     const pairs = v => new Map((Array.isArray(v) ? v : []).filter(p => Array.isArray(p)).map(p => [String(p[0]), p[1]]));
@@ -5366,12 +6162,38 @@
     for (const [id, qty] of pairs(d.got)) {
       const r = S.requests.get(id), f = flag.get(id) || {};
       if (!r || r.status !== 'ordered' || !(num(qty) > 0)) continue;
-      out.push(Object.assign(orderLine(r, round4(num(qty))), { section: up(str(sec.get(id), 30)), printed: clean(str(f.printed, 160)), check: f.check === true, read: read.has(id) }));
+      const l = Object.assign(orderLine(r, round4(num(qty)), null), { section: up(str(sec.get(id), 30)), printed: clean(str(f.printed, 160)), check: f.check === true, read: read.has(id) });
+      if (lineNow(l).odd) l.qty = null;      // that version counted it in the order's unit
+      out.push(l);
     }
-    for (const x of Array.isArray(d.extra) ? d.extra.slice(0, 300) : []) if (whole(x)) out.push(loose(x));
+    for (const x of Array.isArray(d.extra) ? d.extra.slice(0, 300) : []) if (whole(x)) { const l = loose(x); unitMoved(l); out.push(l); }
     return out;
   }
-  async function openRecv() {
+  // Vendors offered: the ones on earlier deliveries and receipts.
+  function fillVendors() {
+    const names = Array.from(S.deliveries.values(), d => d.vendor).concat(S.log.filter(e => e.kind === 'receive').map(e => e.who));
+    fillDatalist($('#vendor-list'), Array.from(new Set(names.filter(Boolean))).sort(collator.compare).slice(0, 80));
+  }
+  // Puts a yard material on the form, for its amount to be typed. Returns its line.
+  function recvItem(it) {
+    const key = thingOf('material', it, it.name), same = RV.lines.filter(l => lineThing(l) === key);
+    if (same.length) return same.find(l => l.qty == null) || same[0];
+    // On one order it is counted against that one. On several, the amount says which, when the delivery is saved.
+    const on = ordersFor('material', it, it.name, it.unit), one = on.length === 1 || (on.length > 1 && !sameUnit(on[0].unit, it.unit));
+    const l = one ? orderLine(on[0], null, it) : looseLine('material', it.name, null, it.unit, it);
+    RV.lines.push(l);
+    return l;
+  }
+  // This delivery was saved already (wentOut): the form keeps its number and can not be saved again, so nothing is recorded
+  // twice. Start over begins a new one.
+  function recvAgain() {
+    RV.went = true;
+    renderRecv();
+    keepRecv();
+    showErr($('#recv-err'), 'It was already sent.');
+  }
+  // add: { item } puts that material on it, { reqs } those lines on order. Anything else just opens it.
+  async function openRecv(add) {
     if (!can('recv') || RV.opening || $('#dlg-recv').open) return;
     RV.opening = true;
     const uid = S.me ? S.me.id : '';
@@ -5379,7 +6201,9 @@
     const pics = [];
     try {
       d = STORE && uid ? await STORE.get(recvKey()) : null;
-      if (d && (typeof d.id !== 'string' || !d.id || S.deliveries.has(d.id))) d = null;       // that one was saved
+      if (d && (typeof d.id !== 'string' || !d.id || (wentOut(d.id) && d.went !== true))) d = null;
+      // what went out already is not where something new goes: a material or an order brought along starts a new one
+      if (d && d.went === true && add && ((add.item && S.items.get(add.item)) || (add.reqs && add.reqs.length))) d = null;
       for (const p of d && Array.isArray(d.pics) ? d.pics.slice(0, 20) : []) {
         const k = await STORE.pixGet(p.id);
         if (k && k.buf) pics.push({ id: p.id, buf: k.buf, w: p.w, h: p.h, url: URL.createObjectURL(new Blob([k.buf], { type: 'image/jpeg' })) });
@@ -5390,30 +6214,49 @@
     RV.opening = false;
     if (!S.me || S.me.id !== uid) { for (const p of pics) URL.revokeObjectURL(p.url); return; }
     for (const p of RV.pics) URL.revokeObjectURL(p.url);
-    RV.id = d ? d.id : uuid(); RV.pics = d ? pics : []; RV.lines = d ? keptLines(d) : []; RV.panel = '';
+    // a picture still being made ready belongs to the form as it was left, even when nothing else was on it
+    const id = d ? d.id : (RV.shrinking && RV.id) || uuid();
+    if (!RV.form || id !== RV.id) RV.form = uuid();
+    RV.id = id; RV.pics = d ? pics : []; RV.lines = d ? keptLines(d) : []; RV.panel = ''; RV.went = !!d && d.went === true;
     const txt = v => (d && typeof v === 'string' ? v : '');
     $('#rv-vendor').value = txt(d && d.vendor); $('#rv-po').value = txt(d && d.po); $('#rv-note').value = txt(d && d.note); $('#rv-find').value = '';
     $('#rv-invoice').value = txt(d && d.invoice);
-    $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind);
-    fillDatalist($('#vendor-list'), Array.from(new Set(Array.from(S.deliveries.values(), d => d.vendor).concat(S.log.filter(e => e.kind === 'receive').map(e => e.who)).filter(Boolean))).sort(collator.compare).slice(0, 80));
+    RV.poAuto = !!d && d.poAuto === true; RV.picsOnly = false;
+    $('#rv-ask').hidden = true; $('#rv-clear').hidden = true;
+    clearRecvEntry();
+    fillVendors();
     setRecvKind('material');
-    renderRecv();
-    showErr($('#recv-err'), '');
-    busy($('#recv-form'), false);
+    const it = add && add.item ? S.items.get(add.item) : null, at = it ? recvItem(it) : null;
+    for (const r of (add && add.reqs || []).map(onOrder)) if (r && !RV.lines.some(l => l.req === r.id)) RV.lines.push(owedLine(r));
+    if (at || (add && add.reqs)) recvChanged(); else renderRecv();
+    showErr($('#recv-err'), RV.went ? 'It was already sent.' : '');
+    hold($('#recv-form'), false);
+    showRead();
     openDialog($('#dlg-recv'));
-    $('#recv-heading').focus();
+    const box = at ? cameBox(at) : null;
+    if (box) { box.focus(); box.select(); } else $('#recv-heading').focus();
     askReader().then(showRead);
   }
+  function cameBox(l) { return $('#rv-came .rv-qty[data-i="' + RV.lines.indexOf(l) + '"]'); }
+  function clearRecvEntry() { $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind); $('#rv-unit').disabled = false; closePickers(); }
   async function addPics(input) {
     const files = Array.from(input.files || []);
     input.value = '';
+    const form = RV.form;
+    RV.shrinking++;
+    showRead();
     for (const f of files) {
       if (RV.pics.length >= 20) { showErr($('#recv-err'), 'A delivery holds 20 pictures.'); break; }
-      try { const p = await shrink(f); RV.pics.push(p); keepPic(p); showErr($('#recv-err'), ''); }
-      catch (e) { showErr($('#recv-err'), 'That picture could not be read.'); }
+      let p = null;
+      try { p = await shrink(f); } catch (e) { p = null; }
+      if (RV.form !== form) { if (p) URL.revokeObjectURL(p.url); break; }      // started over meanwhile: it is not for this one
+      if (p) { RV.pics.push(p); keepPic(p); }
+      showErr($('#recv-err'), p ? '' : 'That picture could not be read.');
       renderRecv();
       keepRecv();
     }
+    RV.shrinking--;
+    showRead();
   }
   // A line typed by hand. Like a line the reader finds, it counts against the request on order for the same thing.
   function addRecvExtra() {
@@ -5421,14 +6264,11 @@
     const name = up($('#rv-name').value), qty = parseQty($('#rv-qty').value), unit = up($('#rv-unit').value);
     if (!name) { showErr(err, RV.kind === 'equipment' ? 'Name the equipment.' : 'Name the material.'); $('#rv-name').focus(); return false; }
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rv-qty').focus(); return false; }
-    const it = RV.kind === 'equipment' ? null : itemByName(name), u = unit || (it ? it.unit : '') || '';
-    const r = orderFor(RV.kind, it ? it.id : '', name, u);
-    RV.lines.push(r ? orderLine(r, qty) : looseLine(RV.kind, name, qty, u, it));
+    const it = RV.kind === 'equipment' ? null : itemByName(name);
+    addCame(RV.kind, it, name, (it && it.unit) || unit, qty);
     showErr(err, '');
-    $('#rv-name').value = ''; $('#rv-qty').value = ''; unitReset($('#rv-unit'), '', '', RV.kind);
-    closePickers();
-    renderRecv();
-    keepRecv();
+    clearRecvEntry();
+    holdStill($('#rv-entry'), recvChanged);
     return true;
   }
   $('#rv-shoot').addEventListener('click', () => $('#rv-cam').click());
@@ -5449,7 +6289,7 @@
     const b = ev.target.closest('[data-pic]');
     if (!b) return;
     const p = RV.pics.splice(Number(b.dataset.pic), 1)[0];
-    if (p) { URL.revokeObjectURL(p.url); if (STORE) STORE.pixDel(p.id).catch(() => {}); }
+    if (p) { URL.revokeObjectURL(p.url); if (STORE && !RV.went) STORE.pixDel(p.id).catch(() => {}); }
     renderRecv();
     keepRecv();
   });
@@ -5457,9 +6297,11 @@
     const b = ev.target.closest('button[data-kind]');
     if (b) { setRecvKind(b.dataset.kind); recvUnit(); }
   });
+  // What the yard keeps is counted in the yard's unit. Anything else can be told which.
   function recvUnit() {
-    const name = $('#rv-name').value;
-    unitAuto($('#rv-unit'), name, RV.kind === 'equipment' ? null : itemByName(name) || catalogByName(name), RV.kind);
+    const name = $('#rv-name').value, it = RV.kind === 'equipment' ? null : itemByName(name);
+    unitAuto($('#rv-unit'), name, RV.kind === 'equipment' ? null : it || catalogByName(name), RV.kind);
+    $('#rv-unit').disabled = !!(it && it.unit);
   }
   $('#rv-name').addEventListener('input', recvUnit);
   $('#rv-add').addEventListener('click', addRecvExtra);
@@ -5468,81 +6310,120 @@
   }
   for (const id of ['#rv-find', '#rv-vendor', '#rv-po', '#rv-invoice', '#rv-note']) {
     $(id).addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
-    if (id !== '#rv-find') { $(id).addEventListener('input', keepRecv); $(id).addEventListener('change', keepRecv); }
+    if (id !== '#rv-find') { $(id).addEventListener('input', () => { if (id === '#rv-po') RV.poAuto = false; showTwin(); recvFoot(); keepRecv(); }); $(id).addEventListener('change', keepRecv); }
   }
   $('#rv-find').addEventListener('input', renderRecv);
   $('#rv-po').addEventListener('change', renderRecv);
+  $('#rv-over').addEventListener('click', () => { $('#rv-clear').hidden = false; $('#rv-clear-no').focus(); });
+  $('#rv-clear-no').addEventListener('click', () => { $('#rv-clear').hidden = true; });
+  // An empty form under a number of its own: what is being read for the old one no longer counts.
+  $('#rv-clear-yes').addEventListener('click', () => {
+    // the pictures of a delivery that went out are the waiting list's to send: it lets go of them once they are sent
+    for (const p of RV.pics) { URL.revokeObjectURL(p.url); if (STORE && !RV.went) STORE.pixDel(p.id).catch(() => {}); }
+    RV.pics = []; RV.lines = []; RV.panel = ''; RV.poAuto = false; RV.picsOnly = false; RV.went = false;
+    for (const id of ['#rv-vendor', '#rv-po', '#rv-invoice', '#rv-note', '#rv-find']) $(id).value = '';
+    clearRecvEntry();
+    keepRecv();
+    RV.id = uuid(); RV.form = uuid();
+    $('#rv-clear').hidden = true;
+    showErr($('#recv-err'), '');
+    renderRecv();
+    $('#recv-heading').focus();
+  });
+  // Pictures with no lines: the yard's count does not move, so that is asked once.
+  function askLines() {
+    const b = $('#rv-ask-read');
+    b.textContent = tr(READ.on ? 'Read invoice' : 'Add a line');
+    $('#rv-ask').hidden = false;
+    b.focus();
+  }
+  $('#rv-ask-read').addEventListener('click', () => {
+    $('#rv-ask').hidden = true;
+    if (READ.on) { readInvoice(); return; }
+    RV.panel = 'add';
+    showPanel();
+    $('#rv-name').focus();
+  });
+  $('#rv-ask-later').addEventListener('click', () => closeDialog($('#dlg-recv')));
+  $('#rv-ask-pics').addEventListener('click', () => { RV.picsOnly = true; $('#rv-ask').hidden = true; $('#recv-form').requestSubmit(); });
   $('#rv-lines').addEventListener('click', ev => {
     const b = ev.target.closest('[data-add]'), r = b ? S.requests.get(b.dataset.add) : null;
     if (!r || r.status !== 'ordered' || RV.lines.some(l => l.req === r.id)) return;
-    RV.lines.push(orderLine(r, leftOf(r) || num(r.qty)));
-    renderRecv();
-    keepRecv();
+    RV.lines.push(owedLine(r));
+    holdStill($('#rv-order'), recvChanged);
   });
   $('#rv-came').addEventListener('click', ev => {
     const b = ev.target.closest('[data-del]');
     if (!b) return;
     RV.lines.splice(Number(b.dataset.del), 1);
-    renderRecv();
-    keepRecv();
+    recvChanged();
   });
   // The boxes are on the line itself, so nothing is drawn again while typing. An amount changed by hand makes the
   // line the person's: the reader's mark comes off it, and a later reading leaves it alone.
   $('#rv-came').addEventListener('input', ev => {
-    const b = ev.target.closest('.rv-qty, .rv-sec'), l = b ? RV.lines[Number(b.dataset.i || b.dataset.sec)] : null;
+    const b = ev.target.closest('.rv-qty, .rv-sec'), l = b ? RV.lines[Number(b.dataset.i || b.dataset.left || b.dataset.sec)] : null;
     if (!l) return;
     if (b.classList.contains('rv-sec')) l.section = up(b.value).slice(0, 30);
     else {
       const q = parseQty(b.value), mark = b.closest('.ls-row').querySelector('.rv-check');
-      if (q > 0) l.qty = q;
-      l.read = false; l.check = false;
+      if (b.dataset.left) l.left = q > 0 ? q : null; else l.qty = q > 0 ? q : null;
+      byHand(l);
       if (mark) mark.remove();
     }
     keepRecv();
   });
   $('#rv-came').addEventListener('keydown', ev => { if (ev.key === 'Enter') ev.preventDefault(); });
+  stayWhile($('#dlg-recv'), () => RV.sending);
   $('#recv-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const form = ev.currentTarget, err = $('#recv-err');
+    if (RV.sending || RV.shrinking || (READ.busy && READ.id === RV.form)) return;
+    if (RV.went || (RV.id && wentOut(RV.id))) { recvAgain(); return; }      // it was saved already: nothing is recorded twice
     if (RV.panel === 'add' && up($('#rv-name').value) && !addRecvExtra()) return;
-    const vendor = clean($('#rv-vendor').value), po = clean($('#rv-po').value);
-    for (const b of $('#rv-came').querySelectorAll('.rv-qty')) {
-      const l = RV.lines[Number(b.dataset.i)], q = parseQty(b.value);
-      if (!l) continue;
-      if (!(q > 0)) { showErr(err, trf('Enter how much came of {0}.', l.name)); b.focus(); return; }
-      l.qty = q;
-    }
+    if (RV.lines.filter(unitMoved).length) recvChanged();
+    const none = RV.lines.find(l => !(num(l.qty) > 0));
+    if (none) { showErr(err, trf('Enter how much came of {0}.', lineNow(none).name)); cameBox(none).focus(); return; }
+    if (!RV.lines.length && !RV.pics.length) { showErr(err, 'Add a picture or add what came.'); return; }
+    if (!RV.lines.length && !RV.picsOnly) { showErr(err, ''); askLines(); return; }
+    if (settleLines()) recvChanged();
+    if (RV.lines.length > 300) { showErr(err, 'A delivery holds 300 lines.'); return; }
+    const id = RV.id, vendor = clean($('#rv-vendor').value), po = clean($('#rv-po').value);
     const lines = RV.lines.map(l => {
-      const section = l.kind === 'equipment' ? '' : up(l.section || '').slice(0, 30);
-      if (!l.req) return { kind: l.kind, name: l.name, qty: l.qty, unit: l.unit, itemId: l.itemId, newItemId: l.newItemId, type: l.type, section: section };
-      const r = S.requests.get(l.req), now = r && r.status === 'ordered' ? orderLine(r, l.qty) : l;
-      return { requestId: Number(l.req), qty: l.qty, kind: now.kind, name: now.name, unit: now.unit, itemId: now.itemId, section: now.kind === 'equipment' ? '' : section };
+      const x = lineNow(l), line = { kind: x.kind, name: x.name, qty: l.qty, unit: x.unit, itemId: x.it ? x.it.id : l.itemId, section: x.kind === 'equipment' ? '' : up(l.section || '').slice(0, 30) };
+      if (x.kind !== 'equipment' && !x.it) { line.newItemId = l.newItemId; line.type = l.type; }
+      if (l.req) line.requestId = Number(l.req);
+      if (x.odd) line.left = num(l.left);
+      return line;
     });
-    if (!lines.length && !RV.pics.length) { showErr(err, 'Add a picture or add what came.'); return; }
     const at = Date.now();
+    // The answer is for this window only while the same delivery is on it: the person may have been signed out meanwhile.
+    const back = () => { if (RV.id !== id) return false; RV.sending = false; hold(form, false); showRead(); return true; };
     showErr(err, '');
-    busy(form, true);
+    RV.sending = true;
+    hold(form, true);
     try {
       // whoever is signed in received it, at the moment it is saved
+      // hold: what comes for a crew is kept for them, which this page can issue against
       const data = { at: at, day: isoOf(at), vendor: vendor, po: po, invoice: clean($('#rv-invoice').value), signedBy: S.me ? S.me.name || '' : '', note: clean($('#rv-note').value),
-        photos: RV.pics.length, lines: lines };
-      const more = RV.pics.map(p => ({ id: p.id, delivery: RV.id, buf: p.buf, w: p.w, h: p.h }));
-      const out = await send('mm_delivery_save', { p_id: RV.id, p_data: data }, ['Delivery: {0}', vendor || po || fmtStamp(at)], more);
+        photos: RV.pics.length, lines: lines, hold: true };
+      const more = RV.pics.map(p => ({ id: p.id, delivery: id, buf: p.buf, w: p.w, h: p.h }));
+      const out = await send('mm_delivery_save', { p_id: id, p_data: data }, ['Delivery: {0}', vendor || po || fmtStamp(at)], more);
+      if (!back()) return;
+      if (out.again) { openDialog($('#dlg-recv')); recvAgain(); return; }
       for (const p of RV.pics) PHOTOS.set(p.id, p.url);      // already here: no need to read them back
-      RV.pics = []; RV.lines = []; RV.id = ''; RV.panel = '';
+      RV.pics = []; RV.lines = []; RV.id = ''; RV.form = ''; RV.panel = ''; RV.poAuto = false; RV.went = false;
       if (STORE) STORE.del(recvKey()).catch(() => {});
       closeDialog($('#dlg-recv'));
       toast('Delivery saved.', out.queued);
     } catch (e) {
+      if (!back()) return;
+      openDialog($('#dlg-recv'));
       for (const p of RV.pics) keepPic(p);      // turned down: the form stays open, and so do its pictures on the phone
       showErr(err, explain(e));
-    } finally {
-      busy(form, false);
-      showRead();
     }
   });
-  $('#btn-recv').addEventListener('click', openRecv);
-  $('#btn-recv2').addEventListener('click', openRecv);
+  $('#btn-recv').addEventListener('click', () => openRecv());
+  $('#btn-recv2').addEventListener('click', () => openRecv());
 
   /* ---------- deliveries: the list, and one delivery with its pictures ---------- */
 
@@ -5552,7 +6433,7 @@
     return ids;
   }
   function delivEl(d) {
-    const lines = d.lines || [], n = Math.max(num(d.photoCount), picsOfDeliv(d).length);
+    const lines = (d.lines || []).filter(l => !l.undone), n = Math.max(num(d.photoCount), picsOfDeliv(d).length);
     const names = lines.slice(0, 2).map(l => fmt(l.qty) + (l.unit ? ' ' + l.unit : '') + ' ' + l.name);
     if (lines.length > 2) names.push(trf('{0} more', fmt(lines.length - 2)));
     return el('button', { type: 'button', class: 'req dv', 'data-deliv': d.id }, [
@@ -5638,7 +6519,8 @@
       body.push(el('div', { class: 'dv-lines', role: 'list' }, d.lines.map(l => {
         const r = l.requestId ? S.requests.get(l.requestId) : null;
         return el('div', { class: 'ls-row', role: 'listitem' }, [
-          el('div', { class: 'req-main' }, [el('strong', { text: l.name || '' }), r && r.byName ? el('span', { text: trf('Requested by {0}', r.byName) }) : null]),
+          el('div', { class: 'req-main' }, [el('strong', { text: l.name || '' }), l.undone || (r && r.byName) ? el('span', {}, [
+            l.undone ? el('span', { class: 'pill s-off rv-tag', text: 'Undone' }) : null, document.createTextNode(r && r.byName ? trf('Requested by {0}', r.byName) : '')]) : null]),
           el('span', { class: 'num rv-amt', text: fmt(l.qty) }),
           el('span', { class: 'unit', text: l.unit || '' })
         ]);
@@ -5747,7 +6629,9 @@
         ]),
         el('span', { class: 'pill ' + (stuck ? 's-locked' : 's-wait'), text: stuck ? 'Not sent' : 'Waiting to send' })
       ]);
-      if (stuck && OUT.confirm === o.id) {
+      // A change the server turned down can be thrown away. So can an issue that has not gone out yet: with no service
+      // there is nothing to undo, so that is how one entered by mistake is taken back.
+      if ((stuck || o.fn === 'mm_issue_save') && OUT.confirm === o.id) {
         row.append(el('div', { class: 'confirm' }, [
           el('p', { text: 'Throw this change away?' }),
           el('button', { type: 'button', class: 'btn danger', 'data-out': 'drop-yes', 'data-id': o.id, text: 'Throw away' }),
@@ -5759,6 +6643,8 @@
           o.why === 'moved' ? null : el('button', { type: 'button', class: 'btn small issue', 'data-out': 'retry', 'data-id': o.id, text: 'Try again' }),
           el('button', { type: 'button', class: 'btn small quiet', 'data-out': 'drop', 'data-id': o.id, text: 'Throw away' })
         ].filter(Boolean)));
+      } else if (o.fn === 'mm_issue_save') {
+        row.append(el('div', { class: 'req-act' }, el('button', { type: 'button', class: 'btn small quiet', 'data-out': 'drop', 'data-id': o.id, text: 'Throw away' })));
       }
       return row;
     });
@@ -5789,8 +6675,14 @@
       } else if (what === 'drop-yes') {
         // a delivery that is thrown away takes its pictures with it
         const also = o.fn === 'mm_delivery_save' ? OUT.ops.filter(x => x.kind === 'photo' && x.args && x.args.p_delivery === o.args.p_id) : [];
-        for (const x of [o].concat(also)) { await STORE.outDel(x.id, x.pix || null); opGone(x.id); }
+        // while nothing is being sent: one that just went out cannot be taken back here
+        const gone = await locked(async () => {
+          if (!(await STORE.outAll()).some(x => x.id === o.id)) return true;
+          for (const x of [o].concat(also)) { await STORE.outDel(x.id, x.pix || null); opGone(x.id); }
+          return false;
+        });
         OUT.confirm = '';
+        if (gone) toast('It was already sent.');
       }
     } catch (e) {
       toast('This phone could not save. Try again.');
@@ -5803,13 +6695,14 @@
   /* ---------- settings: account, language, users ---------- */
 
   const ROLES = { admin: 'Admin', material: 'Material manager', gf: 'General foreman', foreman: 'Foreman', other: 'Other' };
-  const ALL_PERMS = ['inv', 'inv_edit', 'log', 'req', 'req_make', 'req_manage', 'plan', 'plan_edit', 'recv'];
+  const ALL_PERMS = ['inv', 'inv_edit', 'log', 'req', 'req_make', 'req_manage', 'req_issue', 'plan', 'plan_edit', 'recv'];
   // What a role starts with when an account is made. The admin can then tick or untick anything. The database holds
   // the same sets for View as (mm.role_perms in database-setup.sql): change both together.
-  // A foreman sends material lists and sees his own. A general foreman also plans the look-ahead.
-  // The material manager keeps the yard: issues, receives deliveries with their paperwork, edits materials, and sends
-  // lists for what the yard itself needs. Other people's requests are not his to see or to order.
-  const ROLE_PERMS = { admin: ALL_PERMS, material: ['inv', 'inv_edit', 'log', 'req_make', 'recv'], gf: ['inv', 'req', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
+  // A foreman sends material lists and sees their own. A general foreman also plans the look-ahead.
+  // The material manager keeps the yard: issues what the crews ask for, receives deliveries with their paperwork, edits
+  // materials, and sends lists for what the yard itself needs. They see what a crew is waiting for once the yard has it,
+  // not the rest of the requests, and they do not order.
+  const ROLE_PERMS = { admin: ALL_PERMS, material: ['inv', 'inv_edit', 'log', 'req_make', 'req_issue', 'recv'], gf: ['inv', 'req', 'req_make', 'plan', 'plan_edit'], foreman: ['inv', 'req_make'], other: [] };
   const U = { id: null };     // open user dialog (null id = new)
   const VIEW_ROLES = ['admin', 'material', 'gf', 'foreman', 'other'];
   // Admin: use this phone as another role, with the permissions that role starts with. The server changes what this
@@ -6213,13 +7106,15 @@
     if (TOUCH.matches && u) $('#user-heading').focus(); else $('#us-name').focus();
   }
   $('#us-role').addEventListener('change', ev => { setPermChecks(ROLE_PERMS[ev.target.value] || [], ev.target.value === 'admin'); });
-  // Being able to change something includes seeing it, so the two boxes move together. The server does the same.
-  const PERM_NEEDS = { inv_edit: 'inv', req_manage: 'req', plan_edit: 'plan' };
+  // Being able to change something includes seeing it, and issuing what was requested includes issuing, so the boxes move
+  // together. The server does the same.
+  const PERM_NEEDS = { inv_edit: 'inv', req_issue: 'inv_edit', req_manage: 'req', plan_edit: 'plan' };
   $('#us-perms').addEventListener('change', ev => {
     const c = ev.target, box = v => $('#us-perms').querySelector('input[value="' + v + '"]');
     if (!c || c.type !== 'checkbox') return;
-    if (c.checked && PERM_NEEDS[c.value]) box(PERM_NEEDS[c.value]).checked = true;
-    if (!c.checked) for (const k of Object.keys(PERM_NEEDS)) if (PERM_NEEDS[k] === c.value) box(k).checked = false;
+    const off = v => { for (const k of Object.keys(PERM_NEEDS)) if (PERM_NEEDS[k] === v) { box(k).checked = false; off(k); } };
+    if (c.checked) for (let k = PERM_NEEDS[c.value]; k; k = PERM_NEEDS[k]) box(k).checked = true;
+    else off(c.value);
   });
   $('#btn-user-add').addEventListener('click', () => openUser(null));
   $('#users').addEventListener('click', ev => {
@@ -6238,7 +7133,8 @@
     busy(form, true);
     try {
       await call('mm_user_save', {
-        p_id: U.id, p_username: user, p_name: name, p_role: role, p_perms: role === 'admin' ? [] : perms,
+        // req_issue_box: this form has the "Issue crews' requests" box (mm_user_save keeps it for a page that does not)
+        p_id: U.id, p_username: user, p_name: name, p_role: role, p_perms: (role === 'admin' ? [] : perms).concat('req_issue_box'),
         p_active: adding ? true : $('#us-active').checked, p_password: pass
       });
       closeDialog($('#dlg-user'));
@@ -6339,14 +7235,32 @@
     if (b.dataset.act === 'edit') openItem(b.dataset.id);
     else if (b.dataset.act === 'request') openList(S.items.get(b.dataset.id));
     else if (b.dataset.act === 'count') openCount(b.dataset.id);
-    else openTxn(b.dataset.id, b.dataset.act);
+    else if (b.dataset.act === 'issue') openIssue({ item: b.dataset.id });
+    else if (can('recv')) openRecv({ item: b.dataset.id });
+    else openTxn(b.dataset.id);
   });
   $('#btn-add').addEventListener('click', () => openItem(null));
   $('#log-q').addEventListener('input', ev => { S.logQ = ev.target.value; schedule(); });
   $('#log-kind').addEventListener('change', ev => { S.logKind = ev.target.value; schedule(); });
   $('#log').addEventListener('click', async ev => {
-    const b = ev.target.closest('[data-undo]');
-    if (!b || b.disabled) return;
+    const b = ev.target.closest('[data-undo], [data-undo-all], [data-undo-yes], [data-undo-no]');
+    if (!b || b.disabled || !S.canWrite) return;
+    if (b.dataset.undoAll) { S.undoAll = b.dataset.undoAll; schedule(); return; }
+    if (b.dataset.undoNo) { S.undoAll = ''; schedule(); return; }
+    if (b.dataset.undoYes) {
+      const list = issueEntries(b.dataset.undoYes);
+      busy(b.closest('.confirm'), true);
+      let n = 0, queued = false;
+      try {
+        for (const e of list) { const out = await undoEntry(e); n++; queued = queued || !!(out && out.queued); }
+        toast(trf('Undone. {0} lines are back in the yard.', fmt(n)), queued);
+      } catch (e) {
+        toast(explain(e));
+      }
+      S.undoAll = '';
+      schedule();
+      return;
+    }
     const entry = S.log.find(e => e.id === b.dataset.undo);
     if (!entry) return;
     b.disabled = true;

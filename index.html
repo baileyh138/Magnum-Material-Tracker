@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#1D479C">
 <!-- This copy's version. Publish-Site.ps1 writes a new stamp here, on the two script tags and in version.json each time
      the site is published; an open page compares itself with version.json and loads itself again when it is behind. -->
-<meta name="mm-version" content="20261215.150929">
+<meta name="mm-version" content="20261215.214650">
 <!-- Lets a phone or tablet save the site to its home screen and open it like an app. -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
 <!-- This site's database address and key. -->
-<script defer src="config.js?v=20261215.150929"></script>
+<script defer src="config.js?v=20261215.214650"></script>
 <style>
 :root {
   /* Layout: Magnum-blue bar with the logo; status tiles that filter; one dense stock list. Below 1180px the list becomes cards, the bar scrolls away, search sticks to the top and a bottom bar holds Inventory, Scan and Activity. */
@@ -384,6 +384,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 16px 20px 28px; }
 .l-qty.minus { color: var(--accent); }
 .l-qty.plus { color: var(--ok); }
 .l-undo { justify-self: end; }
+.l-all { grid-column: 1 / -1; justify-self: end; }
+.lrow > .confirm { grid-column: 1 / -1; }
 
 /* Dialogs */
 dialog {
@@ -608,7 +610,13 @@ fieldset.crew legend { padding: 0; font-size: 13px; font-weight: 600; color: var
 .rv-came .rv-more { grid-column: 1 / -1; }
 .rv-came .rv-more:empty { display: none; }
 .rv-panel { display: grid; gap: 8px; }
-#rv-open-add[aria-expanded="true"], #rv-open-order[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.scan-actions .btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.req-main .rv-bad { color: var(--bad); font-weight: 600; }
+.rv-left { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.rv-dup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Whose lines these are, above them */
+.is-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--surface-2); }
+.is-head:first-child { border-top: 0; }
 .fields.pair { grid-template-columns: 1fr 1fr; }
 #rv-read { width: 100%; }
 .d-none { margin: 0; padding: 14px 10px; text-align: center; font-size: 14px; color: var(--muted); }
@@ -938,9 +946,17 @@ button.req.dv:hover { background: var(--surface-2); }
   .tile { padding: 8px 6px 8px 9px; border-left-width: 3px; }
   .tile .n { font-size: 24px; }
   .tile .l { font-size: 12px; white-space: nowrap; }
+  .tile .l.two { white-space: normal; line-height: 1.2; }
   .toolbar.stick { flex-wrap: wrap; margin: -6px -16px; padding: 6px 16px; }
   .toolbar.stick .search { flex: 3 1 160px; }
   .toolbar.stick > .btn { flex: 1 1 auto; }
+  .toolbar.stick > #req-back { flex: 0 0 44px; }
+  #view-requests .toolbar.stick .sel.grow { flex: 1 1 150px; }
+  .tools > .toolbar.stick .search { flex: 1 1 100%; }
+  .tools > .toolbar.stick > .btn { padding: 0 10px; }
+  .toolbar.filters .sel { order: -1; }
+  .toolbar.filters .only-cards { flex-basis: 100%; }
+  .toolbar.filters > .btn { flex: 1 1 auto; }
   .bnav { gap: 2px; padding-inline: 6px; }
   .bnav-item { font-size: 11px; }
   .bnav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -949,7 +965,8 @@ button.req.dv:hover { background: var(--surface-2); }
   .bnav-scan-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .req { padding: 12px 14px; }
   .req-act .btn { flex: 1 1 calc(50% - 3px); min-height: 42px; }
-  .req-list .req-act .btn { flex: 0 0 auto; min-height: 34px; }
+  .req-list .req-act { grid-column: 1 / -1; justify-content: flex-start; }
+  .req-list .req-act .btn { flex: 0 0 auto; min-height: 44px; }
   .entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ls-qty, .rv-qty { width: 74px; }
   .top-tools > .out-chip { padding: 0 10px; }
@@ -977,6 +994,7 @@ button.req.dv:hover { background: var(--surface-2); }
   .l-main { grid-area: main; }
   .l-undo { grid-area: undo; justify-self: start; }
   .l-undo:empty { display: none; }
+  .l-all { grid-area: 3 / 1 / 4 / -1; }
   .fields { grid-template-columns: 1fr; }
 }
 /* Finger-sized targets on touch screens, including the table layout on a large iPad */
@@ -1089,8 +1107,8 @@ button.req.dv:hover { background: var(--surface-2); }
           <input id="q" type="search" placeholder="Search material, type or section" autocomplete="off" enterkeyhint="search">
         </div>
         <button type="button" class="btn" id="btn-requests" hidden>Requests<span class="badge" id="req-open-n" hidden></span></button>
-        <button type="button" class="btn" id="btn-recv" hidden><span class="lf">Receive delivery</span><span class="ls">Delivery</span></button>
-        <button type="button" class="btn primary" id="btn-add" hidden><span class="lf">Add material</span><span class="ls">Add</span></button>
+        <button type="button" class="btn primary" id="btn-issue" hidden>Issue<span class="badge" id="issue-n" hidden></span></button>
+        <button type="button" class="btn" id="btn-recv" hidden>Receive</button>
       </div>
       <div class="toolbar filters">
         <div class="sel">
@@ -1104,6 +1122,7 @@ button.req.dv:hover { background: var(--surface-2); }
         <button type="button" class="btn primary" id="btn-count" hidden>Count</button>
         <button type="button" class="btn" id="btn-place" hidden>Put material here</button>
         <button type="button" class="btn" id="btn-area" hidden>Section QR</button>
+        <button type="button" class="btn" id="btn-add" hidden>Add material</button>
         <div class="sel only-cards">
           <label class="sr" for="f-sort">Sort by</label>
           <select id="f-sort">
@@ -1176,7 +1195,7 @@ button.req.dv:hover { background: var(--surface-2); }
         </select>
       </div>
       <button type="button" class="btn" id="deliv-export">Export</button>
-      <button type="button" class="btn primary" id="btn-recv2"><span class="lf">Receive delivery</span><span class="ls">Receive</span></button>
+      <button type="button" class="btn primary" id="btn-recv2">Receive</button>
     </div>
     <p class="count" id="deliv-count"></p>
     <div class="reqs" id="delivs"></div>
@@ -1189,7 +1208,7 @@ button.req.dv:hover { background: var(--surface-2); }
       <button type="button" class="tile" data-k="all" aria-pressed="true"><span class="n" id="rn-all">0</span><span class="l"><span class="lf">All requests</span><span class="ls">All</span></span></button>
       <button type="button" class="tile" data-k="open" aria-pressed="false"><span class="n" id="rn-open">0</span><span class="l">Not ordered</span></button>
       <button type="button" class="tile" data-k="ordered" aria-pressed="false"><span class="n" id="rn-ordered">0</span><span class="l">Ordered</span></button>
-      <button type="button" class="tile" data-k="received" aria-pressed="false"><span class="n" id="rn-received">0</span><span class="l">Received</span></button>
+      <button type="button" class="tile" data-k="received" aria-pressed="false"><span class="n" id="rn-received">0</span><span class="l two">Received or issued</span></button>
     </div>
     <div class="toolbar stick">
       <a class="btn step" id="req-back" href="#inventory" aria-label="Inventory" hidden>&#8249;</a>
@@ -1372,7 +1391,7 @@ button.req.dv:hover { background: var(--surface-2); }
 <dialog id="dlg-txn" aria-labelledby="txn-heading">
   <form id="txn-form" novalidate>
     <div>
-      <h2 id="txn-heading" tabindex="-1">Issue material</h2>
+      <h2 id="txn-heading" tabindex="-1">Receive material</h2>
       <p class="d-item" id="txn-item"></p>
     </div>
     <div class="fields">
@@ -1389,18 +1408,10 @@ button.req.dv:hover { background: var(--surface-2); }
         <input id="txn-date" type="date" required>
       </div>
       <div class="f wide">
-        <label for="txn-who" id="txn-who-label">Issued to</label>
-        <input id="txn-who" type="text" list="who-list" maxlength="80" autocomplete="off">
+        <label for="txn-who">Supplier</label>
+        <input id="txn-who" type="text" list="vendor-list" maxlength="80" autocomplete="off">
       </div>
-      <div class="f wide" id="txn-area-wrap" hidden>
-        <label for="txn-area">Building or area</label>
-        <select id="txn-area"></select>
-      </div>
-      <div class="f wide" id="txn-cost-wrap" hidden>
-        <label for="txn-cost">Cost code</label>
-        <select id="txn-cost"></select>
-      </div>
-      <div class="f wide" id="txn-ref-wrap">
+      <div class="f wide">
         <label for="txn-ref">Ticket or PO number</label>
         <input id="txn-ref" type="text" maxlength="60" autocomplete="off">
       </div>
@@ -1414,7 +1425,7 @@ button.req.dv:hover { background: var(--surface-2); }
     <div class="d-foot">
       <span class="spacer"></span>
       <button type="button" class="btn" data-close>Cancel</button>
-      <button type="submit" class="btn primary" id="txn-save">Issue</button>
+      <button type="submit" class="btn primary">Receive</button>
     </div>
   </form>
 </dialog>
@@ -1660,32 +1671,70 @@ button.req.dv:hover { background: var(--surface-2); }
   </form>
 </dialog>
 
-<dialog id="dlg-fill" aria-labelledby="fill-heading">
-  <form id="fill-form" novalidate>
-    <div>
-      <h2 id="fill-heading" tabindex="-1">From the yard</h2>
-      <p class="d-item" id="fill-item"></p>
-    </div>
+<dialog id="dlg-issue" aria-labelledby="issue-heading">
+  <form id="issue-form" novalidate>
+    <h2 id="issue-heading" tabindex="-1">Issue material</h2>
     <div class="fields">
       <div class="f wide">
-        <label for="fl-qty">Quantity handed out</label>
-        <input id="fl-qty" class="num" type="number" inputmode="decimal" min="0" step="any" required>
-      </div>
-      <div class="f wide" id="fl-area-wrap" hidden>
-        <label for="fl-area">Building or area</label>
-        <select id="fl-area"></select>
-      </div>
-      <div class="f wide" id="fl-cost-wrap" hidden>
-        <label for="fl-cost">Cost code</label>
-        <select id="fl-cost"></select>
+        <label for="is-who">Issued to</label>
+        <input id="is-who" type="text" list="who-list" maxlength="80" autocomplete="off">
       </div>
     </div>
-    <p class="after" id="fill-have"></p>
-    <p class="err" id="fill-err" role="alert" hidden></p>
+    <h3 class="sub-h">What goes out</h3>
+    <div class="d-list rv-came" id="is-out" role="list"></div>
+    <div class="scan-actions">
+      <button type="button" class="btn" id="is-open-add" aria-expanded="false" aria-controls="is-entry">Add a line</button>
+      <button type="button" class="btn" id="is-open-asked" aria-expanded="false" aria-controls="is-asked" hidden></button>
+    </div>
+    <div class="rv-panel" id="is-asked" hidden>
+      <div class="search">
+        <label class="sr" for="is-find">Search what was requested</label>
+        <input id="is-find" type="search" class="inp" placeholder="Search material or person" autocomplete="off" enterkeyhint="search">
+      </div>
+      <div class="d-list" id="is-lines" role="list"></div>
+      <p class="d-none" id="is-none" hidden></p>
+      <p class="state" id="is-more" hidden></p>
+    </div>
+    <div class="entry" id="is-entry" hidden>
+      <div class="f wide">
+        <label for="is-name">Material</label>
+        <input id="is-name" class="up" type="text" maxlength="140" autocomplete="off" enterkeyhint="next">
+      </div>
+      <div class="f wide">
+        <label for="is-qty" id="is-qty-label">Quantity</label>
+        <input id="is-qty" class="num" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done">
+      </div>
+      <button type="button" class="btn" id="is-add">Add</button>
+    </div>
+    <div class="fields">
+      <div class="f wide" id="is-area-wrap" hidden>
+        <label for="is-area">Building or area</label>
+        <select id="is-area"></select>
+      </div>
+      <div class="f wide" id="is-cost-wrap" hidden>
+        <label for="is-cost">Cost code</label>
+        <select id="is-cost"></select>
+      </div>
+      <div class="f">
+        <label for="is-day">Date</label>
+        <input id="is-day" type="date" required>
+      </div>
+      <div class="f">
+        <label for="is-note">Notes</label>
+        <input id="is-note" type="text" maxlength="200" autocomplete="off">
+      </div>
+    </div>
+    <p class="err" id="issue-err" role="alert" hidden></p>
+    <div class="confirm" id="is-clear" hidden>
+      <p>Start over?</p>
+      <button type="button" class="btn danger" id="is-clear-yes">Start over</button>
+      <button type="button" class="btn" id="is-clear-no">Keep it</button>
+    </div>
     <div class="d-foot">
+      <button type="button" class="btn quiet" id="is-over" hidden>Start over</button>
       <span class="spacer"></span>
-      <button type="button" class="btn" data-close>Cancel</button>
-      <button type="submit" class="btn primary">Hand out</button>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="submit" class="btn primary" id="is-save">Issue</button>
     </div>
   </form>
 </dialog>
@@ -1713,6 +1762,7 @@ button.req.dv:hover { background: var(--surface-2); }
         <input id="rv-invoice" type="text" maxlength="60" autocomplete="off">
       </div>
     </div>
+    <p class="state rv-dup" id="rv-dup" role="status" hidden></p>
     <h3 class="sub-h">What came</h3>
     <div class="d-list rv-came" id="rv-came" role="list"></div>
     <div class="scan-actions">
@@ -1756,10 +1806,22 @@ button.req.dv:hover { background: var(--surface-2); }
       </div>
     </div>
     <p class="err" id="recv-err" role="alert" hidden></p>
+    <div class="confirm" id="rv-ask" hidden>
+      <p>No lines yet.</p>
+      <button type="button" class="btn" id="rv-ask-read">Read invoice</button>
+      <button type="button" class="btn" id="rv-ask-later">Keep for later</button>
+      <button type="button" class="btn" id="rv-ask-pics">Save pictures only</button>
+    </div>
+    <div class="confirm" id="rv-clear" hidden>
+      <p>Start over?</p>
+      <button type="button" class="btn danger" id="rv-clear-yes">Start over</button>
+      <button type="button" class="btn" id="rv-clear-no">Keep it</button>
+    </div>
     <div class="d-foot">
+      <button type="button" class="btn quiet" id="rv-over" hidden>Start over</button>
       <span class="spacer"></span>
-      <button type="button" class="btn" data-close>Cancel</button>
-      <button type="submit" class="btn primary">Save delivery</button>
+      <button type="button" class="btn" data-close>Close</button>
+      <button type="submit" class="btn primary" id="rv-save">Save delivery</button>
     </div>
     <input class="sr" id="rv-cam" type="file" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
     <input class="sr" id="rv-file" type="file" accept="image/*" multiple tabindex="-1" aria-hidden="true">
@@ -1924,10 +1986,11 @@ button.req.dv:hover { background: var(--surface-2); }
       <div class="checks wide" id="us-perms" role="group" aria-label="Permissions">
         <label class="check"><input type="checkbox" value="inv"><span>See inventory</span></label>
         <label class="check"><input type="checkbox" value="inv_edit"><span>Issue, receive and edit materials</span></label>
+        <label class="check"><input type="checkbox" value="req_issue"><span>Issue crews' requests</span></label>
         <label class="check"><input type="checkbox" value="log"><span>See activity</span></label>
         <label class="check"><input type="checkbox" value="req"><span>See all requests</span></label>
         <label class="check"><input type="checkbox" value="req_make"><span>Send material lists</span></label>
-        <label class="check"><input type="checkbox" value="req_manage"><span>Order, fill and cut requests</span></label>
+        <label class="check"><input type="checkbox" value="req_manage"><span>Order, issue and cut requests</span></label>
         <label class="check"><input type="checkbox" value="recv"><span>Receive deliveries</span></label>
         <label class="check"><input type="checkbox" value="plan"><span>See the look-ahead</span></label>
         <label class="check"><input type="checkbox" value="plan_edit"><span>Change the look-ahead</span></label>
@@ -2040,8 +2103,8 @@ button.req.dv:hover { background: var(--surface-2); }
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="print-sheet" aria-hidden="true"></div>
 
-<script defer src="outbox.js?v=20261215.150929"></script>
-<script defer src="catalog.js?v=20261215.150929"></script>
-<script defer src="app.js?v=20261215.150929"></script>
+<script defer src="outbox.js?v=20261215.214650"></script>
+<script defer src="catalog.js?v=20261215.214650"></script>
+<script defer src="app.js?v=20261215.214650"></script>
 </body>
 </html>

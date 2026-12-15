@@ -145,53 +145,58 @@
       return { fn: 'mm_do', args: { p_op: op.id, p_fn: op.fn, p_args: op.args } };
     },
 
-    /* Sends what is waiting for this person, oldest first, one at a time.
+    /* Sends what is waiting for this person, oldest first, one at a time, pictures after everything else: a picture that
+       is slow to go up on a weak signal does not hold up counts and issues, and a delivery still goes before its pictures.
        env.send(fn, args) asks the server. A change the server turns down is kept and marked, and the rest go on.
        No service, or a sign-in that ended, stops the run with everything still waiting. */
-    flush(env) {
-      const run = async () => {
-        let sent = 0;
-        for (;;) {
-          const ops = (await api.outAll()).filter(o => o.uid === env.uid && o.state !== 'stuck');
-          if (!ops.length) return { sent: sent, left: 0 };
-          const op = ops[0];
-          let out = null;
-          try {
-            const w = await api.wire(op);
-            if (!w) throw Object.assign(new Error('lost'), { code: 'lost' });
-            out = await env.send(w.fn, w.args);
-          } catch (e) {
-            const code = (e && e.code) || 'unavailable';
-            if (code === 'unavailable') return { sent: sent, left: ops.length, offline: true };
-            if (code === 'auth') return { sent: sent, left: ops.length, auth: true };
-            op.state = 'stuck';
-            op.why = code;
-            op.info = (e && e.info) || null;
-            await api.outPut(op);
-            if (env.onStuck) env.onStuck(op);
-            continue;
-          }
-          // A yard count the server took only part of: the materials that had moved since they were counted were
-          // left alone. Those lines stay on the phone, marked, so the person sees them and counts them again.
-          if (op.fn === 'mm_count' && out && Array.isArray(out.skipped) && out.skipped.length) {
-            const left = out.skipped.filter(s => s && typeof s.id === 'string').slice(0, 500), ids = new Set(left.map(s => s.id));
-            const lines = ((op.args && op.args.p_data && op.args.p_data.lines) || []).filter(l => l && ids.has(l.id));
-            op.args = { p_data: { lines: lines } };
-            op.label = [lines.length === 1 ? 'Yard count: {0} material' : 'Yard count: {0} materials', String(lines.length)];
-            op.state = 'stuck';
-            op.why = 'moved';
-            op.info = { error: 'moved', skipped: left.map(s => ({ id: s.id, name: typeof s.name === 'string' ? s.name : '' })) };
-            await api.outPut(op);
-            if (env.onStuck) env.onStuck(op);
-            continue;
-          }
-          await api.outDel(op.id, op.pix || null);
-          sent++;
-          if (env.onSent) env.onSent(op, out);
+    async flush(env) {
+      const locks = g.navigator && g.navigator.locks && g.navigator.locks.request ? g.navigator.locks : null;
+      let sent = 0;
+      // Sends one, and says how the run ended, or null while there may be more. One at a time holds the line, not the whole run:
+      // what somebody is waiting for at a form goes between two pictures.
+      const one = async () => {
+        const ops = (await api.outAll()).filter(o => o.uid === env.uid && o.state !== 'stuck');
+        if (!ops.length) return { sent: sent, left: 0 };
+        const op = ops.find(o => o.kind !== 'photo') || ops[0];
+        let out = null;
+        try {
+          const w = await api.wire(op);
+          if (!w) throw Object.assign(new Error('lost'), { code: 'lost' });
+          out = await env.send(w.fn, w.args);
+        } catch (e) {
+          const code = (e && e.code) || 'unavailable';
+          if (code === 'unavailable') return { sent: sent, left: ops.length, offline: true };
+          if (code === 'auth') return { sent: sent, left: ops.length, auth: true };
+          op.state = 'stuck';
+          op.why = code;
+          op.info = (e && e.info) || null;
+          await api.outPut(op);
+          if (env.onStuck) env.onStuck(op);
+          return null;
         }
+        // A yard count the server took only part of: the materials that had moved since they were counted were
+        // left alone. Those lines stay on the phone, marked, so the person sees them and counts them again.
+        if (op.fn === 'mm_count' && out && Array.isArray(out.skipped) && out.skipped.length) {
+          const left = out.skipped.filter(s => s && typeof s.id === 'string').slice(0, 500), ids = new Set(left.map(s => s.id));
+          const lines = ((op.args && op.args.p_data && op.args.p_data.lines) || []).filter(l => l && ids.has(l.id));
+          op.args = { p_data: { lines: lines } };
+          op.label = [lines.length === 1 ? 'Yard count: {0} material' : 'Yard count: {0} materials', String(lines.length)];
+          op.state = 'stuck';
+          op.why = 'moved';
+          op.info = { error: 'moved', skipped: left.map(s => ({ id: s.id, name: typeof s.name === 'string' ? s.name : '' })) };
+          await api.outPut(op);
+          if (env.onStuck) env.onStuck(op);
+          return null;
+        }
+        await api.outDel(op.id, op.pix || null);
+        sent++;
+        if (env.onSent) env.onSent(op, out);
+        return null;
       };
-      if (g.navigator && g.navigator.locks && g.navigator.locks.request) return g.navigator.locks.request('mm-outbox', run);
-      return run();
+      for (;;) {
+        const end = await (locks ? locks.request('mm-outbox', one) : one());
+        if (end) return end;
+      }
     }
   };
 
