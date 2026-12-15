@@ -241,7 +241,7 @@
     'Past due': 'Atrasado', 'Today, {0}': 'Hoy, {0}', 'Earlier': 'Anteriores',
     'Mark ordered': 'Marcar como pedido', 'Mark received': 'Marcar como recibido', 'Reopen': 'Reabrir',
     'Cancel request': 'Cancelar solicitud', 'Cancel this request?': '¿Cancelar esta solicitud?', 'Keep it': 'Conservar',
-    'PO number': 'Número de orden de compra', 'Expected on site': 'Fecha esperada en obra',
+    'PO number': 'Número de orden de compra', 'Expected on site': 'Fecha esperada en obra', 'Pick the date it is expected.': 'Elige la fecha en que se espera.',
     'Loading requests': 'Cargando solicitudes', 'No requests yet': 'Aún no hay solicitudes', 'No requests match': 'Ninguna solicitud coincide',
     '{0} requests.': '{0} solicitudes.', '{0} request.': '{0} solicitud.', 'Showing {0} of {1} requests.': 'Mostrando {0} de {1} solicitudes.',
     'Request sent.': 'Solicitud enviada.', 'Request saved.': 'Solicitud guardada.', 'Marked ordered.': 'Marcado como pedido.',
@@ -509,6 +509,8 @@
     if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
     return d.toLocaleDateString(locale(), opts);
   }
+  // A date someone could mean: a year typed as 26 sits in the box as 0026 and is caught here.
+  function dayOk(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || '') && v >= '2000-01-01' && v <= '2100-12-31'; }
   function isoOf(ms) {
     const d = new Date(ms);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1761,7 +1763,7 @@
     const qty = parseQty($('#txn-qty').value);
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#txn-qty').focus(); return; }
     const date = $('#txn-date').value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showErr(err, 'Pick the date this happened.'); $('#txn-date').focus(); return; }
+    if (!dayOk(date)) { showErr(err, 'Pick the date this happened.'); $('#txn-date').focus(); return; }
     const issue = T.kind === 'issue', who = clean($('#txn-who').value);
     const area = issue && !$('#txn-area-wrap').hidden ? $('#txn-area').value : '', cost = issue && !$('#txn-cost-wrap').hidden ? $('#txn-cost').value : '';
     if (issue && !who) { showErr(err, 'Enter who took it.'); $('#txn-who').focus(); return; }
@@ -4693,7 +4695,7 @@
     if (R.id == null) return;
     if (!name) { showErr(err, R.kind === 'equipment' ? 'Name the equipment you need.' : 'Name the material you need.'); $('#rq-name').focus(); return; }
     if (!(qty > 0)) { showErr(err, 'Enter a quantity greater than zero.'); $('#rq-qty').focus(); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(needed)) { showErr(err, 'Pick the date you need it by.'); $('#rq-needed').focus(); return; }
+    if (!dayOk(needed)) { showErr(err, 'Pick the date you need it by.'); $('#rq-needed').focus(); return; }
     const it = R.kind === 'equipment' ? null : itemByName(name);
     const data = { kind: R.kind, itemId: it ? it.id : '', name: name, qty: qty, unit: up($('#rq-unit').value), needed: needed, note: clean($('#rq-note').value) };
     if (!$('#rq-why-wrap').hidden) data.why = clean($('#rq-why').value);
@@ -4720,7 +4722,7 @@
   function noDraft() { return { id: '', needed: '', note: '', lines: [] }; }
   function cleanDraft(d) {
     if (!d || (d.id && S.lists.has(d.id))) return noDraft();       // nothing kept, or that one was sent
-    const lines = Array.isArray(d.lines) ? d.lines.filter(x => x && typeof x.name === 'string' && num(x.qty) > 0) : [];
+    const lines = Array.isArray(d.lines) ? d.lines.filter(x => x && typeof x.name === 'string' && num(x.qty) >= 0) : [];      // 0: its amount was cleared, the line stays
     return {
       id: typeof d.id === 'string' && d.id && lines.length ? d.id : '',
       needed: typeof d.needed === 'string' && d.needed >= today() ? d.needed : '',
@@ -4797,7 +4799,7 @@
       if (same.length) main.append(el('span', { class: 'req-same', text: sameText(same) }));
       return el('div', { class: 'ls-row', role: 'listitem' }, [
         main,
-        el('input', { type: 'number', class: 'num ls-qty', inputmode: 'decimal', min: '0', step: 'any', value: String(x.qty), 'data-i': i, 'aria-label': 'Quantity' }),
+        el('input', { type: 'number', class: 'num ls-qty', inputmode: 'decimal', min: '0', step: 'any', value: x.qty > 0 ? String(x.qty) : '', 'data-i': i, 'aria-label': 'Quantity' }),
         el('span', { class: 'unit', text: x.unit || '' }),
         el('button', { type: 'button', class: 'btn small quiet x', 'data-del': i, 'aria-label': 'Remove', text: '×' })
       ]);
@@ -4860,7 +4862,9 @@
     const b = ev.target.closest('.ls-qty');
     if (!b) return;
     const x = LM.lines[Number(b.dataset.i)], q = parseQty(b.value);
-    if (x && q > 0) { x.qty = q; keepDraft(); }
+    if (!x) return;
+    x.qty = q > 0 ? q : 0;      // an emptied box or a 0 is not sent with the amount that was there before: Send list asks for it
+    keepDraft();
   });
   $('#ls-lines').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.closest('.ls-qty')) ev.preventDefault(); });
   $('#ls-lines').addEventListener('click', ev => {
@@ -4880,8 +4884,9 @@
     if (up($('#ls-name').value) && !addListLine()) return;
     const needed = $('#ls-needed').value, note = clean($('#ls-note').value);
     if (!LM.lines.length) { showErr(err, 'Add at least one line.'); $('#ls-name').focus(); return; }
-    if (LM.lines.some(x => !(num(x.qty) > 0))) { showErr(err, 'Enter a quantity greater than zero.'); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(needed)) { showErr(err, 'Pick the date you need it by.'); $('#ls-needed').focus(); return; }
+    const none = LM.lines.findIndex(x => !(num(x.qty) > 0));
+    if (none >= 0) { showErr(err, 'Enter a quantity greater than zero.'); const box = $('#ls-lines .ls-qty[data-i="' + none + '"]'); if (box) box.focus(); return; }
+    if (!dayOk(needed)) { showErr(err, 'Pick the date you need it by.'); $('#ls-needed').focus(); return; }
     // A line that is already asked for or on order still goes: it carries a note, and whoever orders decides about the double.
     showErr(err, '');
     busy(form, true);
@@ -4926,13 +4931,15 @@
   $('#order-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const form = ev.currentTarget, eta = $('#or-eta').value, po = clean($('#or-po').value);
+    if (eta && !dayOk(eta)) { showErr($('#order-err'), 'Pick the date it is expected.'); $('#or-eta').focus(); return; }
+    showErr($('#order-err'), '');
     busy(form, true);
     try {
       let queued = false;
       for (const id of O.ids || []) {
         const r = S.requests.get(id);
         if (!r) continue;
-        const out = await act(r, 'order', { po: po, eta: /^\d{4}-\d{2}-\d{2}$/.test(eta) ? eta : null }, 'Order {0}');
+        const out = await act(r, 'order', { po: po, eta: eta || null }, 'Order {0}');
         queued = queued || !!out.queued;
       }
       closeDialog($('#dlg-order'));
@@ -4952,7 +4959,9 @@
     if (!it) return;
     FL.id = id;
     $('#fill-item').textContent = [r.name || '', trf('Requested by {0}', r.byName || ''), amount(r)].join(' · ');
-    $('#fill-have').textContent = trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim();
+    // the yard material's own name, when the line calls it something else: that is the count that goes down
+    const own = up(it.name || '') === up(r.name || '') ? '' : it.name;
+    $('#fill-have').textContent = [own, trf('In the yard now: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim()].filter(Boolean).join(' · ');
     $('#fl-qty').value = String(Math.min(num(r.qty), avail(it)));
     const areas = siteList('areas'), costs = siteList('costs');
     $('#fl-area-wrap').hidden = !areas.length;
