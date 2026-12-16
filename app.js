@@ -30,8 +30,10 @@
   };
   const T = { id: null };   // open receive dialog
   // A yard count: what was typed and not saved yet, by material. was: what the record held when each count was
-  // typed. again: materials the server left alone because they moved after that, which are counted again.
-  const CT = { section: '', one: '', vals: new Map(), was: new Map(), again: new Set() };
+  // typed. again: materials the server left alone because they moved after that, which are counted again. sending: it is on
+  // its way, and the window waits for the answer. keep: the phone's copy being written, one change after another. mem: changes
+  // to it made here that the phone has not taken yet, by person and material.
+  const CT = { section: '', one: '', vals: new Map(), was: new Map(), again: new Set(), opening: false, sending: false, keep: Promise.resolve(), mem: new Map() };
   const E = { id: null, was: null };   // open add / edit dialog (null id = add)
   const Q = { run: 0, quiet: false };      // scan dialog
   const CARDS = window.matchMedia('(max-width: 1179px)');
@@ -304,6 +306,7 @@
     'Sending.': 'Enviando.', 'No service yet. It sends by itself when there is.': 'Aún no hay servicio. Se envía solo cuando lo haya.',
     'This phone could not save. Try again.': 'Este teléfono no pudo guardar. Inténtalo de nuevo.',
     'This line was already ordered, issued or cut.': 'Esta línea ya fue pedida, entregada o cortada.',
+    'This line changed before the order went. Check what is already on order for it.': 'Esta línea cambió antes de que saliera el pedido. Revisa lo que ya está pedido de ella.',
     'This material is not in the yard list.': 'Este material no está en la lista del patio.',
     'This was already asked for.': 'Esto ya se había solicitado.',
     'The picture is no longer on this phone.': 'La foto ya no está en este teléfono.',
@@ -395,7 +398,12 @@
     'Not in the yard list': 'Fuera de la lista del patio', 'Cannot compare': 'No se puede comparar', 'Week of {0}': 'Semana del {0}',
     'Needs {0}': 'Necesita {0}', 'Issued: {0}': 'Entregado: {0}', 'Received: {0}': 'Recibido: {0}',
     'Requested: {0}': 'Solicitado: {0}', 'Not requested': 'Sin solicitar', 'Counted differently': 'Se cuenta distinto',
-    'Print all sections': 'Imprimir todas las secciones', 'On list': 'En la lista', 'Add all': 'Agregar todo', 'Material list ({0})': 'Lista de material ({0})'
+    'Print all sections': 'Imprimir todas las secciones', 'On list': 'En la lista', 'Add all': 'Agregar todo', 'Material list ({0})': 'Lista de material ({0})',
+    'Order up to {0}.': 'Pide hasta {0}.', 'Enter an amount to order.': 'Escribe una cantidad para pedir.',
+    'A line changed meanwhile. Check the lines.': 'Una línea cambió mientras tanto. Revisa las líneas.',
+    'Changed meanwhile: {0}. Check the lines.': 'Cambió mientras tanto: {0}. Revisa las líneas.',
+    'On the line now: {0}.': 'En la línea ahora: {0}.',
+    'This line changed before the change went. Check it and save it again.': 'Esta línea cambió antes de que saliera el cambio. Revísala y guárdala de nuevo.'
   };
   for (const k of Object.keys(ES_LISTS)) if (!Object.prototype.hasOwnProperty.call(ES, k)) ES[k] = ES_LISTS[k];
 
@@ -556,6 +564,7 @@
     if (code === 'bad_key') return 'The database key in config.js was not accepted.';
     if (code === 'server' || code === 'refused') return 'The database turned this down. Try again, and tell the admin if it keeps happening.';
     if (code === 'settled' || code === 'taken') return 'This line was already ordered, issued or cut.';
+    if (code === 'changed') return 'This line changed before the order went. Check what is already on order for it.';
     if (code === 'no_item') return 'This material is not in the yard list.';
     if (code === 'short' && !(e.info && e.info.on != null)) return 'Not enough on record. Receive material or correct the count first.';
     if (code === 'short') return trf('Only {0} {1} on record. Receive material or correct the count first.', fmt(e.info && e.info.on), tr((e.info && e.info.unit) || ''));
@@ -901,7 +910,27 @@
         if (!r) return;
       }
       const n = Object.assign({}, r, now);
-      if (a.p_act === 'order') { n.status = 'ordered'; n.po = d.po || ''; n.eta = d.eta || null; }
+      if (a.p_act === 'order') {
+        // an amount for a line no longer waiting, or Change for one no longer on order, or one sent from a look at the line before
+        // it changed (more than it holds now, another amount on it than the window showed, a name or unit it no longer has, for
+        // Change a PO or date it no longer has): the server turns it down
+        if ((d.qty != null && (r.status !== 'open' || num(d.qty) > num(r.qty))) || (d.change && r.status !== 'ordered')) return;
+        if ((d.lineQty != null && round4(num(d.lineQty)) !== round4(num(r.qty)))
+            || (d.name != null && d.name !== (r.name || '')) || (d.unit != null && d.unit !== (r.unit || ''))
+            || (d.poWas != null && d.poWas !== (r.po || '')) || (d.etaWas != null && (d.etaWas || null) !== (r.eta || null))) return;
+        const q = d.qty == null ? 0 : num(d.qty);
+        if (r.status === 'open' && q > 0 && q < num(r.qty)) {
+          // Part of it is ordered: that part is a line of its own, beside the rest, as the server does it (mm_line_act).
+          const ask = r.unitAsked != null ? round4(num(r.asked) * q / num(r.qty)) : null, part = 'p:' + o.id;
+          const rest = Object.assign({}, r, { qty: round4(num(r.qty) - q), asked: r.asked == null ? null : round4(num(r.asked) - (ask || 0)) });
+          V.requests.set(r.id, rest);
+          rewait(V, rest);
+          V.requests.set(part, Object.assign({}, r, now, { id: part, qty: q, status: 'ordered', po: d.po || '', eta: d.eta || null, asked: ask,
+            unitAsked: ask == null ? null : r.unitAsked, got: 0, held: false, why: '', splitFrom: r.splitFrom || r.id }));
+          return;
+        }
+        n.status = 'ordered'; n.po = d.po || ''; n.eta = d.eta || null;
+      }
       else if (a.p_act === 'cut') { n.status = 'cancelled'; n.why = d.why || ''; }
       else if (a.p_act === 'reopen') {
         n.status = 'open'; n.po = ''; n.eta = null; n.why = ''; n.got = 0; n.held = false;
@@ -1141,12 +1170,15 @@
   }
   /* A change that can wait for service. It is written to the phone first, then sent. The answer is the server's, or
      { queued: true } when there is no service: the change then shows on screen and goes out by itself later.
-     label: how the change reads in the waiting list, as [text, value, value]. more: pictures that go with it. now: see atOnce. */
-  async function send(fn, args, label, more, now) {
+     label: how the change reads in the waiting list, as [text, value, value]. more: pictures that go with it. now: see atOnce.
+     onKept: called once the change is kept on the phone to go out, whatever the answer. One turned down after that is taken
+     off the phone again, and what is thrown says so (dropped). opId: the id of an earlier try of the very same change whose
+     answer never came, so the server answers with what it did then instead of doing it twice. */
+  async function send(fn, args, label, more, now, onKept, opId) {
     if (!S.me || !S.token) throw failure('auth');
     args = scrub(args);
     const base = Math.max(OUT.seq + 1, Date.now());
-    const op = { id: uuid(), seq: base, uid: S.me.id, fn: fn, args: args, at: Date.now(), label: scrub(label || [fn]), state: 'wait' };
+    const op = { id: opId || uuid(), seq: base, uid: S.me.id, fn: fn, args: args, at: Date.now(), label: scrub(label || [fn]), state: 'wait' };
     const pics = (more || []).map((p, i) => ({
       id: uuid(), seq: base + 1 + i, uid: op.uid, kind: 'photo', fn: 'mm_photo_put', pix: p.id, at: op.at, state: 'wait', label: ['Picture {0}', String(i + 1)],
       args: { p_id: p.id, p_delivery: p.delivery, p_pos: i, p_w: p.w, p_h: p.h }
@@ -1159,8 +1191,11 @@
         kept = true;
       } catch (e) { /* the phone would not keep it: it can still go out now, if there is service */ }
     }
+    if (kept && onKept) { try { onKept(); } catch (e) { /* it goes out all the same */ } }
     if (!kept) {
-      const out = await call('mm_do', { p_op: op.id, p_fn: fn, p_args: atOnce(args, now) });
+      let out;
+      // the phone kept nothing of it: what is thrown says so (direct), as no answer then may mean it went
+      try { out = await call('mm_do', { p_op: op.id, p_fn: fn, p_args: atOnce(args, now) }); } catch (e) { if (e && typeof e === 'object') { e.direct = true; e.opId = op.id; } throw e; }
       for (const p of pics) {
         const src = more[p.args.p_pos];
         await call('mm_photo_put', Object.assign({}, p.args, { p_b64: window.MMStore ? window.MMStore.b64(src.buf) : '' }));
@@ -1187,6 +1222,7 @@
         if (refused && refused.code !== 'auth') {
           // turned down: nothing of it stays behind, and the form says why
           for (const x of [op].concat(pics)) { try { await STORE.outDel(x.id, x.pix || null); } catch (e) { /* cleared on the next pass */ } opGone(x.id); }
+          refused.dropped = true;
           return;
         }
         if (out) { try { await STORE.outDel(op.id, null); } catch (e) { /* sending it again changes nothing */ } opSent(op.id, out); }
@@ -1963,7 +1999,11 @@
     return Array.from(S.items.values()).filter(it => CT.section === '__none' ? !it.section : it.section === CT.section)
       .sort((a, b) => collator.compare(a.name || '', b.name || ''));
   }
-  function countBtn() { $('#count-save').textContent = CT.vals.size ? trf('Save count ({0})', fmt(CT.vals.size)) : tr('Save count'); }
+  function countBtn() {
+    $('#count-save').textContent = CT.vals.size ? trf('Save count ({0})', fmt(CT.vals.size)) : tr('Save count');
+    $('#count-over').hidden = !CT.vals.size;
+    if (!CT.vals.size) $('#count-clear').hidden = true;
+  }
   function countRecText(it) { return trf('On record: {0} {1}', fmt(avail(it)), tr(it.unit || '')).trim(); }
   function countRows() {
     const list = countItems().filter(it => !CT.again.size || CT.again.has(it.id));
@@ -1985,22 +2025,83 @@
       if (it && n.textContent !== t) n.textContent = t;
     }
   }
-  function openCount(id) {
-    if (!S.canWrite) return;
+  // What is typed in a count is kept on the phone, one number for each material (count|<user id>), until it is saved or Start
+  // over is pressed: a call, a closed app or another section's count does not lose it, and a material moved to another section
+  // takes its number along. A change writes only the materials it is about, after reading what the phone holds, so a second
+  // copy of the app, a material that came into the section meanwhile, or a read that failed, never has its number written
+  // over. A change waits here (CT.mem) until the phone has taken it, and comes first while it waits: where the phone's storage
+  // cannot be written for a while (full), what was typed stays on screen, and it is written again when the count window closes,
+  // when the app goes to the background, and every 15 seconds, until the phone takes it.
+  function countKey(uid) { return 'count|' + uid; }
+  async function keptCounts(uid) {
+    if (!STORE) return {};
+    let d;
+    try { d = await STORE.get(countKey(uid)); } catch (e) { d = await STORE.get(countKey(uid)); }      // once more: a dead connection is opened again
+    return d && d.items && typeof d.items === 'object' ? d.items : {};
+  }
+  // changes: for each material, its number as it is now ({ val, was }), or null when it has none any more. Each write takes
+  // everything still waiting for the person, so one the phone could not take is written with the next.
+  function keepCounts(uid, changes) {
+    if (!uid) return;
+    const mem = CT.mem.get(uid) || new Map();
+    CT.mem.set(uid, mem);
+    for (const [id, c] of changes) mem.set(id, c ? { val: String(c.val).slice(0, 30), was: c.was == null ? null : c.was } : { gone: true });
+    if (!STORE) return;
+    CT.keep = CT.keep.then(async () => {
+      if (!mem.size) return;
+      let items;
+      try { items = await keptCounts(uid); } catch (e) { return; }      // not read: nothing is written over, and all of it waits
+      const batch = Array.from(mem.entries());
+      for (const [id, c] of batch) {
+        if (c.gone) delete items[id];
+        else items[id] = { val: c.val, was: c.was };
+      }
+      await (Object.keys(items).length ? STORE.set(countKey(uid), { items: items }) : STORE.del(countKey(uid)));
+      for (const [id, c] of batch) if (mem.get(id) === c) mem.delete(id);      // taken, unless it changed again meanwhile
+    }).catch(() => {});
+  }
+  // A material's kept number: one still waiting here comes first, then the phone's.
+  function keptCount(kept, mem, id) {
+    const c = (mem && mem.get(id)) || kept[id];
+    return c && !c.gone && typeof c.val === 'string' && c.val.trim() ? c : null;
+  }
+  // One material's number in the open window, as it is now.
+  function keepOne(id) {
+    if (S.me) keepCounts(S.me.id, new Map([[id, CT.vals.has(id) ? { val: CT.vals.get(id), was: CT.was.has(id) ? CT.was.get(id) : null } : null]]));
+  }
+  // What still waits to be written, for each person who has some, is tried again.
+  function flushCounts() { for (const [uid, mem] of CT.mem) if (mem.size) keepCounts(uid, new Map()); }
+  $('#dlg-count').addEventListener('close', flushCounts);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCounts(); });
+  window.addEventListener('pagehide', flushCounts);
+  setInterval(() => { if (STORE && CT.mem.size) flushCounts(); }, 15000);
+  async function openCount(id) {
+    if (!S.canWrite || CT.opening || CT.sending || $('#dlg-count').open) return;
     const one = typeof id === 'string' && S.items.has(id) ? id : '';
     if (!one && !S.section) return;
-    const key = one ? 'one:' + one : S.section;
-    if (CT.section !== key) { CT.section = key; CT.vals = new Map(); CT.was = new Map(); }
-    CT.one = one;
-    CT.again = new Set();
-    for (const k of Array.from(CT.vals.keys())) if (!S.items.has(k)) { CT.vals.delete(k); CT.was.delete(k); }
+    const key = one ? 'one:' + one : S.section, uid = S.me ? S.me.id : '';
+    CT.opening = true;
+    let kept = {};
+    keepCounts(uid, new Map());      // what still waits to be written is tried again first
+    try { await CT.keep; kept = await keptCounts(uid); } catch (e) { kept = {}; } finally { CT.opening = false; }
+    if (!S.me || S.me.id !== uid || $('#dlg-count').open) return;
+    CT.section = key; CT.one = one; CT.again = new Set(); CT.vals = new Map(); CT.was = new Map();
+    const mem = CT.mem.get(uid);
+    for (const it of countItems()) {
+      const k = keptCount(kept, mem, it.id);
+      if (!k) continue;
+      CT.vals.set(it.id, k.val.slice(0, 30));
+      if (k.was != null && Number.isFinite(Number(k.was))) CT.was.set(it.id, round4(Number(k.was)));
+    }
     $('#count-heading').textContent = one ? tr('Count') : CT.section === '__none' ? tr('Count: no section') : trf('Count section {0}', CT.section);
+    $('#count-clear').hidden = true;
     countRows();
     showErr($('#count-err'), '');
     busy($('#count-form'), false);
     openDialog($('#dlg-count'));
     const box = one ? $('#count-rows').querySelector('.ct-qty') : null;
-    if (box) box.focus(); else $('#count-heading').focus();
+    // a number kept from before is chosen, so what is typed takes its place
+    if (box) { box.focus(); box.select(); } else $('#count-heading').focus();
   }
   $('#btn-count').addEventListener('click', openCount);
   $('#count-rows').addEventListener('input', ev => {
@@ -2012,7 +2113,20 @@
       CT.vals.set(id, b.value);
       if (it) CT.was.set(id, round4(num(it.received) - num(it.used)));      // what the record held as this was counted
     }
+    keepOne(id);
     countBtn();
+  });
+  $('#count-over').addEventListener('click', () => { $('#count-clear').hidden = false; $('#count-clear-no').focus(); });
+  $('#count-clear-no').addEventListener('click', () => { $('#count-clear').hidden = true; });
+  $('#count-clear-yes').addEventListener('click', () => {
+    // the numbers in this window are taken off, and no others
+    const ids = Array.from(CT.vals.keys());
+    CT.vals.clear(); CT.was.clear(); CT.again = new Set();
+    if (S.me) keepCounts(S.me.id, new Map(ids.map(id => [id, null])));
+    showErr($('#count-err'), '');
+    countRows();
+    const first = $('#count-rows').querySelector('.ct-qty');
+    if (first) first.focus(); else $('#count-heading').focus();
   });
   // Enter goes on to the next material. It saves only where one material is being counted.
   $('#count-rows').addEventListener('keydown', ev => {
@@ -2022,9 +2136,11 @@
     if (next) next.focus();
     else if (CT.one) $('#count-form').requestSubmit();
   });
+  stayWhile($('#dlg-count'), () => CT.sending);
   $('#count-form').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const form = ev.currentTarget, err = $('#count-err'), lines = [];
+    if (CT.sending) return;
+    const form = ev.currentTarget, err = $('#count-err'), lines = [], key = CT.section, uid = S.me ? S.me.id : '';
     for (const [id, v] of CT.vals) {
       const c = parseQty(v);
       if (!(c >= 0)) {
@@ -2038,10 +2154,21 @@
     }
     if (!lines.length) { showErr(err, 'Type at least one count.'); return; }
     showErr(err, '');
-    busy(form, true);
+    // The answer is for this window only while the same count is on it, for the same person.
+    const back = () => { CT.sending = false; hold(form, false); return CT.section === key && !!S.me && S.me.id === uid; };
+    // What is sent leaves the phone's copy as soon as it is kept to go out, whichever count it was typed in, so a closed app or
+    // an ended sign-in never brings back a count that was saved. Turned down, it is kept again as it was sent. What is counted
+    // again from here is kept as it is typed.
+    const sent = new Map(lines.map(l => [l.id, { val: CT.vals.get(l.id), was: l.was }])), gone = new Map(lines.map(l => [l.id, null]));
+    let inOut = false;
+    CT.sending = true;
+    hold(form, true);
     try {
-      const out = await send('mm_count', { p_data: { lines: lines } }, [lines.length === 1 ? 'Yard count: {0} material' : 'Yard count: {0} materials', String(lines.length)]);
-      CT.vals = new Map(); CT.was = new Map();
+      const out = await send('mm_count', { p_data: { lines: lines } }, [lines.length === 1 ? 'Yard count: {0} material' : 'Yard count: {0} materials', String(lines.length)],
+        undefined, undefined, () => { inOut = true; keepCounts(uid, gone); });
+      if (!inOut) keepCounts(uid, gone);
+      if (!back()) return;
+      for (const l of lines) { CT.vals.delete(l.id); CT.was.delete(l.id); }
       const again = (Array.isArray(out.skipped) ? out.skipped : []).filter(s => s && S.items.has(s.id));
       if (again.length) {
         // Something was issued or received after these were counted. They were left alone, and stay here to be counted again.
@@ -2055,9 +2182,9 @@
       closeDialog($('#dlg-count'));
       toast('Count saved.', out.queued);
     } catch (e) {
+      if (inOut && e && e.dropped) keepCounts(uid, sent);
+      if (!back()) return;
       showErr(err, explain(e));
-    } finally {
-      busy(form, false);
     }
   });
 
@@ -3085,10 +3212,10 @@
       whole: B.style({ border: 'lrtb', fmt: 3, h: 'right', v: 'center' }),
       two: B.style({ border: 'lrtb', fmt: 4, h: 'right', v: 'center' })
     };
-    const heads = ['ITEM', 'QUANTITY', 'UNIT', 'NEEDED BY', 'TYPE', 'REQUESTED BY', 'NOTE'];
+    const heads = ['ITEM', 'QUANTITY', 'UNIT', 'NEEDED BY', 'TYPE', 'REQUESTED BY', 'WHERE IT GOES', 'NOTE'];
     const job = jobCode(), sh = B.sheet('Material Requests');
     const longest = list.reduce((n, q) => Math.max(n, (q.name || '').length), 0);
-    sh.cols = [Math.max(36, Math.min(64, Math.ceil(longest * 1.15) + 3)), 12, 8, 13, 12, 24, 44];
+    sh.cols = [Math.max(36, Math.min(64, Math.ceil(longest * 1.15) + 3)), 12, 8, 13, 12, 24, 32, 40];
     sh.row(0, 21); sh.set(0, 0, (job ? job + ' ' : '') + 'Material Requests ' + usDay(w1) + ' to ' + usDay(addDays(w1, 13)), st.title);
     const H = 2;
     sh.row(H, 30);
@@ -3102,7 +3229,9 @@
       sh.set(r, 3, q.needed ? XL.serial(q.needed) : null, st.when);
       sh.set(r, 4, q.kind === 'equipment' ? 'Equipment' : 'Material', st.mid);
       sh.set(r, 5, q.byName || '', st.text);
-      sh.set(r, 6, q.note || '', st.text);
+      // the list it came on: where it goes, or what else its note says
+      sh.set(r, 6, ((q.listId && (S.lists.get(q.listId) || OLDER.lists.get(q.listId))) || {}).note || '', st.text);
+      sh.set(r, 7, q.note || '', st.text);
       r++;
     }
     sh.filter = [H, 0, r - 1, heads.length - 1];
@@ -3408,14 +3537,14 @@
     IS.id = ''; IS.lines = []; IS.panel = ''; IS.whoAuto = false; IS.last = null; IS.gen = -1; IS.sending = false; RV.sending = false;
     $('#photo-img').removeAttribute('src');
     // Nothing the last person could see stays in the page for the next one on this device.
-    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-came, #rv-pics, #rv-dup, #is-out, #is-lines, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
+    for (const box of document.querySelectorAll('#rows, #log, #reqs, #delivs, #plan-weeks, #users, #f-type, #f-section, #ls-lines, #rv-lines, #rv-came, #rv-pics, #rv-dup, #is-out, #is-lines, #or-lines, #dv-body, #out-list, datalist')) { box.replaceChildren(); delete box.dataset.sig; }
     for (const f of document.querySelectorAll('dialog form, #site-form')) f.reset();
     for (const n of document.querySelectorAll('#me-name, #me-role, #count-line, #log-count, #req-count, #txn-item, #txn-after, #order-item, #rq-stock, #site-label, #list-empty, #plan-week, #line-week, #week-range, #req-open-n, #issue-n, #deliv-count, #ls-stock, #dx-state, #backup-state, #deliv-heading')) n.textContent = '';
     for (const n of document.querySelectorAll('.tile .n')) n.textContent = '0';
     delete $('#site-input').dataset.sig;
     delete $('#job-input').dataset.sig;
     S.site = null; S.banner = '';
-    T.id = null; CT.section = ''; CT.one = ''; CT.vals = new Map(); CT.was = new Map(); CT.again = new Set();
+    T.id = null; CT.section = ''; CT.one = ''; CT.vals = new Map(); CT.was = new Map(); CT.again = new Set(); CT.sending = false; O.sending = false; O.tries.clear();
     for (const id of ['#is-area', '#is-cost', '#area-list', '#cost-list', '#count-rows']) { $(id).replaceChildren(); delete $(id).dataset.sig; }
     for (const id of ['#it-unit', '#rq-unit', '#ln-unit', '#ls-unit', '#rv-unit']) unitReset($(id), '', '');     // a unit of the last person's own does not stay in the box
     S.q = ''; S.logQ = ''; S.type = ''; S.section = ''; S.status = 'all'; S.logKind = '';
@@ -3520,6 +3649,8 @@
   }
   // Every line still waiting or on order that this person can see, by what it is for. Built once for each change of the data.
   const TWINS = { gen: -1, by: new Map() };
+  // Parts of one line: what was issued, ordered or received of it apart from the rest. They are not a second ask for the thing.
+  function kin(a, b) { return String(a.splitFrom || a.id) === String(b.splitFrom || b.id); }
   function sameLive(x, exceptId) {
     if (TWINS.gen !== S.gen) {
       const by = new Map();
@@ -3561,7 +3692,7 @@
     let left = 1500, more = 0;      // a mail link only carries so much: a long list ends with how many more there are
     for (const r of lines) {
       const it = r.kind === 'equipment' || !can('inv') ? null : (r.itemId && S.items.get(r.itemId)) || itemByName(r.name);
-      const same = sameLive(r, r.id || null).filter(x => !tempId(x.id) || x.listId !== list.id);
+      const same = sameLive(r, r.id || null).filter(x => (!tempId(x.id) || x.listId !== list.id) && !kin(x, r));
       const on = same.filter(x => x.status === 'ordered'), ask = same.filter(x => x.status === 'open');
       let s = '- ' + amount(r) + '  ' + (r.name || '') + (r.kind === 'equipment' ? ' (equipment)' : '');
       const extra = [];
@@ -3592,7 +3723,11 @@
     a.click();
     a.remove();
   }
-  const O = { ids: [] };     // the open "mark ordered" dialog
+  // The open "mark ordered" dialog. change: one line on order already, whose PO and date are changed. was: each line as the
+  // window showed it. sending: it is on its way, and the window waits for the answer.
+  // tries: for an order the phone could not keep whose answer never came, by line: who sent it, what was typed, what was sent
+  // and the id it went under. They last while the window is open.
+  const O = { ids: [], change: false, was: new Map(), sending: false, po0: '', eta0: '', quiet: 0, tries: new Map() };
   function addDays(iso, n) {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
     return isoOf(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + n).getTime());
@@ -4031,7 +4166,7 @@
     if (r.status === 'filled' && r.statusBy) main.append(el('span', { text: trf('Issued by {0}', r.statusBy) }));
     if (it && isLive(r) && !here) main.append(el('span', { text: dots([haveText(it), heldText(it, r.byName)]) }));
     // What else is waiting or on order for the same thing, as far as this person can see.
-    const same = r.status === 'open' ? sameLive(r, r.id) : [];
+    const same = r.status === 'open' ? sameLive(r, r.id).filter(x => !kin(x, r)) : [];
     if (same.length) main.append(el('span', { class: 'req-same', text: sameText(same) }));
     row.append(main, el('div', { class: 'req-side' }, [
       el('div', { class: 'req-qty num' }, [fmt(r.qty), el('span', { class: 'unit', text: r.unit || '' })]),
@@ -4066,7 +4201,7 @@
       if (r.status === 'open') {
         act.append(reqBtn('edit', r.id, 'Change', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
       } else if (r.status === 'ordered') {
-        act.append(reqBtn('reopen', r.id, 'Not ordered', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
+        act.append(reqBtn('order', r.id, 'Change', 'quiet'), reqBtn('reopen', r.id, 'Not ordered', 'quiet'), reqBtn('cut', r.id, 'Cut', 'quiet'));
       } else if (r.status !== 'filled') {
         act.append(reqBtn('reopen', r.id, 'Reopen', 'quiet'));
       }
@@ -4105,6 +4240,9 @@
     const draft = mine && open.length ? draftLink(l, open) : '';
     if (draft) side.append(el('a', { class: 'btn small quiet', href: draft, text: 'Email' }));
     const sent = !l.wait && !tempId(l.id) && rows.some(r => !tempId(r.id));
+    // whoever orders puts its waiting lines on order together, with one PO and date
+    const waiting = can('req_manage') ? open.filter(r => !tempId(r.id)) : [];
+    if (waiting.length > 1) side.append(el('button', { type: 'button', class: 'btn small issue', 'data-req': 'order-all', 'data-ids': waiting.map(r => r.id).join(','), text: 'Order all' }));
     // everything on it that came, or that the yard can give, goes on the one window
     for (const [go, text, some] of [['list-recv', 'Receive all', rows.filter(canReceive)], ['list-issue', 'Issue all', rows.filter(canIssue)]]) {
       if (some.length > 1) side.append(el('button', { type: 'button', class: 'btn small issue', 'data-req': go, 'data-ids': some.map(r => r.id).join(','), text: text }));
@@ -4298,6 +4436,11 @@
     return addDays(mondayOf(t), d >= 3 ? 7 : 0);
   }
   function weekStart() { return /^\d{4}-\d{2}-\d{2}$/.test(S.reqWeek) ? S.reqWeek : usualWeek(); }
+  // The week the crews are in, Monday to Saturday. On a Sunday that is the week ahead.
+  function thisWeek() {
+    const t = today();
+    return addDays(mondayOf(t), dateOf(t).getDay() === 0 ? 7 : 0);
+  }
   function shortDay(iso) { const d = dateOf(iso); return d.toLocaleDateString(locale(), { weekday: 'short' }) + ' ' + d.getDate(); }
   // The server asks for the same permission before it changes the look-ahead.
   function canPlan() { return can('plan_edit'); }
@@ -4536,11 +4679,12 @@
     ACT.by.set(slot, out);
     return out;
   }
-  // How many of them are somebody's move. Counted on the look-ahead's own two weeks, whatever weeks are on screen.
+  // How many of them are somebody's move. Counted on the look-ahead's own two weeks, whatever weeks are on screen, and on the
+  // week the crews are in while it lasts (from Thursday on the look-ahead opens on the week ahead).
   function actionCount() {
     if (!canActions() || !S.itemsSeen) return 0;
     const w = usualWeek();
-    return planActions(w, addDays(w, 7)).filter(a => a.state === 'order' || a.state === 'late' || a.state === 'wait').length;
+    return planActions(thisWeek(), addDays(w, 7)).filter(a => a.state === 'order' || a.state === 'late' || a.state === 'wait').length;
   }
   function actAmount(q, unit) { return fmt(q) + (unit ? ' ' + tr(unit) : ''); }
   // The line an action item puts on the list being built: the thing, and what is still short.
@@ -4637,7 +4781,8 @@
   function renderPlan() {
     const w1 = weekStart(), w2 = addDays(w1, 7);
     $('#week-range').textContent = fmtDay(w1) + ' – ' + fmtDay(addDays(w2, 5));
-    ACT.shown = S.itemsSeen ? planActions(w1, w2) : [];
+    // when the look-ahead opens on the week ahead, its action items still cover the rest of this week
+    ACT.shown = S.itemsSeen ? planActions(w1 === usualWeek() && thisWeek() < w1 ? thisWeek() : w1, w2) : [];
     const kids = S.itemsSeen
       ? [actionsEl(ACT.shown), weekEl(w1, 1), weekEl(w2, 2)].filter(Boolean)
       : [el('div', { class: 'empty' }, el('strong', { text: 'Loading the look-ahead' }))];
@@ -5093,45 +5238,194 @@
 
   /* ---------- what the people who order do with a line ---------- */
 
-  function act(r, what, data, label) {
-    return send('mm_line_act', { p_id: Number(r.id), p_act: what, p_data: data || {} }, [label, r.name || '']);
+  function act(r, what, data, label, opId) {
+    return send('mm_line_act', { p_id: Number(r.id), p_act: what, p_data: data || {} }, [label, r.name || ''], undefined, undefined, undefined, opId);
   }
-  function openOrder(ids) {
+  // What the window is for, in a line. What its lines share is said here once: the material, who asked, when it is needed.
+  function orderSummary(rows) {
+    const r = rows[0];
+    if (rows.length === 1) return dots([r.name || '', amount(r), r.needed ? trf('Needed {0}', fmtDay(r.needed)) : '']);
+    const bits = [];
+    if (rows.every(x => sameThing(x, r))) bits.push(r.name || '', sumOf(rows));
+    if (rows.every(x => x.by === r.by)) bits.push(r.byName || '');
+    if (rows.every(x => x.needed === r.needed)) bits.push(trf('Needed {0}', fmtDay(r.needed)));
+    bits.push(trf('{0} lines', fmt(rows.length)));
+    return dots(bits);
+  }
+  // One line in the window, with how much of it goes on order now. Before it is ordered: is the same thing on order already,
+  // a part of this very line included?
+  // mixed: what differs between the lines, said on each (when it is needed, who asked); what they share is said above them.
+  function orderRow(r, mixed) {
+    const on = sameLive(r, null).filter(x => x.status === 'ordered' && O.ids.indexOf(x.id) < 0);
+    const sub = dots([mixed.needed ? trf('Needed {0}', fmtDay(r.needed)) : '', mixed.by && can('req') ? trf('Requested by {0}', r.byName || '') : '']);
+    return el('div', { class: 'ct-row', role: 'listitem' }, [
+      el('div', { class: 'req-main' }, [
+        el('strong', {}, document.createTextNode(r.name || '')),
+        sub ? el('span', {}, document.createTextNode(sub)) : null,
+        on.length ? el('span', { class: 'req-same' }, document.createTextNode(trf('Already ordered: {0}', on.map(x => amount(x) + (x.po ? ' (' + trf('PO {0}', x.po) + ')' : '')).join(', ')))) : null
+      ]),
+      el('input', { type: 'number', class: 'num rv-qty ct-qty or-qty', inputmode: 'decimal', min: '0', step: 'any', value: String(num(r.qty)), 'data-id': r.id, 'aria-label': 'Quantity' }),
+      el('span', { class: 'unit', text: r.unit || '' })
+    ]);
+  }
+  // What the window showed of a line, to tell later whether it changed: what goes on order, when it is needed, its PO and date.
+  function orderLook(r) {
+    return { status: r.status, qty: num(r.qty), name: r.name || '', unit: r.unit || '', needed: r.needed || '', po: r.po || '', eta: r.eta || '' };
+  }
+  function orderMoved(id) {
+    const r = S.requests.get(id), w = O.was.get(id);
+    if (!r || !w) return true;
+    const n = orderLook(r);
+    return Object.keys(w).some(k => n[k] !== w[k]);
+  }
+  // Lines not ordered yet are ordered, all of each or part of it. One line on order already has its PO and date changed.
+  // again: the same window shown anew, on its lines as they are now (reorder). Otherwise it is a new window, and a try kept
+  // from an earlier one is not sent: the same change made again is a new one.
+  function openOrder(ids, again) {
+    if (!again) O.tries.clear();
     const rows = ids.map(id => S.requests.get(id)).filter(r => r && !tempId(r.id) && isLive(r));
     if (!rows.length || !can('req_manage')) return;
-    O.ids = rows.map(r => r.id);
-    const r = rows[0], one = rows.length === 1;
-    $('#order-item').textContent = one ? [r.name || '', amount(r)].join(' · ') : [r.name || '', sumOf(rows), trf('{0} lines', fmt(rows.length))].join(' · ');
+    const change = rows.length === 1 && rows[0].status === 'ordered', list = change ? rows : rows.filter(r => r.status === 'open');
+    if (!list.length) return;
+    O.ids = list.map(r => r.id); O.change = change;
+    O.was = new Map(list.map(x => [x.id, orderLook(x)]));
+    const r = list[0], one = list.length === 1;
+    $('#order-heading').textContent = tr(change ? 'On order' : 'Mark ordered');
+    $('#order-save').textContent = tr(change ? 'Save' : 'Mark ordered');
+    $('#order-item').textContent = orderSummary(list);
     $('#or-po').value = one ? r.po || '' : '';
     $('#or-eta').value = one ? r.eta || '' : '';
-    // Before this is ordered: is the same thing already on order?
-    const on = sameLive(r, null).filter(x => x.status === 'ordered' && O.ids.indexOf(x.id) < 0);
-    showErr($('#order-err'), on.length ? trf('Already ordered: {0}', on.map(x => amount(x) + (x.po ? ' (' + trf('PO {0}', x.po) + ')' : '')).join(', ')) : '');
+    O.po0 = $('#or-po').value; O.eta0 = $('#or-eta').value;
+    const mixed = { needed: new Set(list.map(x => x.needed)).size > 1, by: new Set(list.map(x => x.by)).size > 1 };
+    $('#or-lines').replaceChildren(...(change ? [] : list.map(x => orderRow(x, mixed))));
+    showErr($('#order-err'), '');
     busy($('#order-form'), false);
     openDialog($('#dlg-order'));
     if (TOUCH.matches) $('#order-heading').focus(); else $('#or-po').focus();
   }
+  // A line that went out leaves the window, so pressing again never sends it twice.
+  function orderSent(id) {
+    O.ids = O.ids.filter(x => x !== id);
+    const box = $('#or-lines').querySelector('.or-qty[data-id="' + id + '"]'), row = box && box.closest('.ct-row');
+    if (row) row.remove();
+  }
+  // The window again, on its lines as they are now: one dealt with since leaves it. Every box keeps what was typed in it,
+  // emptied or not; one left at its line's whole amount shows the line's whole amount as it is now (an amount now over what its
+  // line holds is stopped when it is sent). The PO and date keep what was typed; untouched, they show the line's as it is now.
+  // The lines that changed are named, the first of them still in the window is chosen, and a press right away waits a moment,
+  // so they are seen before anything goes. msg: what to say first. skip: the line it names, if any.
+  function reorder(msg, skip) {
+    const typed = new Map(Array.from($('#or-lines').querySelectorAll('.or-qty')).map(b => [b.dataset.id, b.value])), was = O.was;
+    const moved = O.ids.filter(id => id !== skip && orderMoved(id));
+    const names = moved.map(id => { const r = S.requests.get(id), w = was.get(id); return (r && r.name) || (w && w.name) || ''; }).filter(Boolean);
+    if (moved.length) msg = (msg ? msg + ' ' : '') + (names.length ? trf('Changed meanwhile: {0}. Check the lines.', names.join(', ')) : tr('A line changed meanwhile. Check the lines.'));
+    const po = $('#or-po').value, eta = $('#or-eta').value, po0 = O.po0, eta0 = O.eta0;
+    const left = O.ids.filter(id => { const r = S.requests.get(id); return r && !tempId(r.id) && r.status === (O.change ? 'ordered' : 'open'); });
+    if (!left.length) { closeDialog($('#dlg-order')); toast(msg); return; }
+    openOrder(left, true);
+    for (const b of $('#or-lines').querySelectorAll('.or-qty')) {
+      const id = b.dataset.id, w = was.get(id);
+      if (typed.has(id) && !(w && typed.get(id) === String(w.qty))) b.value = typed.get(id);
+    }
+    // a PO or date typed is kept over one the line was given meanwhile; that one is said, so it is not saved over unseen
+    const po1 = O.po0, eta1 = O.eta0;
+    if (po !== po0) $('#or-po').value = po;
+    if (eta !== eta0) $('#or-eta').value = eta;
+    const onLine = dots([po !== po0 && po1 !== po0 && po1 ? trf('PO {0}', po1) : '', eta !== eta0 && eta1 !== eta0 && eta1 ? trf('Expected {0}', fmtDay(eta1)) : '']);
+    if (onLine) msg = (msg ? msg + ' ' : '') + trf('On the line now: {0}.', onLine);
+    showErr($('#order-err'), msg);
+    O.quiet = Date.now() + 800;
+    const first = [skip].concat(moved).map(id => id && $('#or-lines').querySelector('.or-qty[data-id="' + id + '"]')).find(Boolean);
+    if (first) { first.focus(); first.select(); }
+  }
+  stayWhile($('#dlg-order'), () => O.sending);
   $('#order-form').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const form = ev.currentTarget, eta = $('#or-eta').value, po = clean($('#or-po').value);
-    if (eta && !dayOk(eta)) { showErr($('#order-err'), 'Pick the date it is expected.'); $('#or-eta').focus(); return; }
-    showErr($('#order-err'), '');
-    busy(form, true);
-    try {
-      let queued = false;
-      for (const id of O.ids || []) {
-        const r = S.requests.get(id);
-        if (!r) continue;
-        const out = await act(r, 'order', { po: po, eta: eta || null }, 'Order {0}');
-        queued = queued || !!out.queued;
-      }
-      closeDialog($('#dlg-order'));
-      toast('Marked ordered.', queued);
-    } catch (e) {
-      showErr($('#order-err'), explain(e));
-    } finally {
-      busy(form, false);
+    if (O.sending || Date.now() < O.quiet) return;
+    const form = ev.currentTarget, err = $('#order-err'), eta = $('#or-eta').value, po = clean($('#or-po').value);
+    // a date typed only in part reads as none: it is stopped, not taken for no date
+    if (($('#or-eta').validity && $('#or-eta').validity.badInput) || (eta && !dayOk(eta))) { showErr(err, 'Pick the date it is expected.'); $('#or-eta').focus(); return; }
+    // an amount that cannot be read stops it first, so it is never taken for a box that was emptied
+    for (const box of $('#or-lines').querySelectorAll('.or-qty')) {
+      const v = box.value.trim();
+      if ((box.validity && box.validity.badInput) || (v !== '' && !(parseQty(v) >= 0))) { showErr(err, 'Enter an amount to order.'); box.focus(); return; }
     }
+    // What goes for a line: what the window showed goes along too (the line's amount, name and unit, or for Change its PO and
+    // date), so a line changed meanwhile is turned down, not ordered as it is now, and so is an order sent again under another
+    // id after the first did go.
+    const dataOf = (r, q) => O.change ? { po: po, eta: eta || null, change: true, poWas: O.po0, etaWas: O.eta0 }
+      : { po: po, eta: eta || null, qty: q, name: r.name || '', unit: r.unit || '', lineQty: (O.was.get(r.id) || orderLook(r)).qty };
+    const me = S.me ? S.me.id : '', typedOf = q => JSON.stringify(O.change ? [po, eta || null] : [po, eta || null, q]);
+    const boxOf = id => $('#or-lines').querySelector('.or-qty[data-id="' + id + '"]');
+    // the try of a line whose answer never came, if what is typed for it now is what was typed then
+    const triedOf = (id, q) => { const t = O.tries.get(id); return t && t.who === me && t.typed === typedOf(q) ? t : null; };
+    // The very change sent before with no answer goes again just as it was sent, under the same id, whatever the window shows
+    // of its line now: the server answers with what it did then, or does it now after its own checks. So it never goes twice,
+    // and a part of a line that did go is not stopped as more than the line now holds.
+    const again = new Set(O.ids.filter(id => {
+      const v = O.change ? '' : (boxOf(id) ? boxOf(id).value.trim() : '');
+      return !!S.requests.get(id) && (O.change || v !== '') && !!triedOf(id, O.change ? null : parseQty(v));
+    }));
+    // dealt with, or changed, since the window showed it: nothing goes until the lines as they are now are seen
+    if (O.ids.some(id => !again.has(id) && orderMoved(id))) { reorder(''); return; }
+    // how much of each line goes on order now: an emptied box or a 0 leaves that line as it is
+    const plan = [];
+    for (const id of O.ids) {
+      const r = S.requests.get(id);
+      if (O.change) { plan.push([r, null]); continue; }
+      const box = boxOf(id), v = box ? box.value.trim() : String(num(r.qty));
+      if (box && box.validity && box.validity.badInput) { showErr(err, 'Enter an amount to order.'); box.focus(); return; }
+      if (v === '') continue;
+      const q = parseQty(v);
+      if (!(q >= 0)) { showErr(err, 'Enter an amount to order.'); if (box) box.focus(); return; }
+      if (q > num(r.qty) && !again.has(id)) { showErr(err, trf('Order up to {0}.', amount(r))); if (box) box.focus(); return; }
+      if (q > 0) plan.push([r, q]);
+    }
+    if (!plan.length) { showErr(err, 'Enter an amount to order.'); const b = $('#or-lines').querySelector('.or-qty'); if (b) b.focus(); return; }
+    showErr(err, '');
+    O.sending = true;
+    hold(form, true);
+    let queued = false, done = 0;
+    try {
+      // The amount as the window showed it always goes along: the line may have changed by the time this reaches the server.
+      for (const [r, q] of plan) {
+        const t = again.has(r.id) ? triedOf(r.id, q) : null, data = t ? t.data : dataOf(r, q);
+        let out;
+        try {
+          out = await act(r, 'order', data, O.change ? 'Change {0}' : 'Order {0}', t ? t.op : undefined);
+        } catch (e) {
+          // The phone could keep nothing of it and no answer came: it may have gone. Sent again just as it was, it goes under the
+          // same id, so the server answers with what it did then and nothing is ordered twice. Any other answer is the server's,
+          // which did nothing: the same change sent again is a new one.
+          if (e && e.code === 'unavailable' && e.direct && e.opId) { O.tries.set(r.id, { who: me, typed: typedOf(q), data: data, op: e.opId }); syncNow(); }
+          else O.tries.delete(r.id);
+          throw e;
+        }
+        O.tries.delete(r.id);
+        queued = queued || !!out.queued;
+        orderSent(r.id);
+        done++;
+      }
+      O.sending = false; hold(form, false);
+      closeDialog($('#dlg-order'));
+      toast(O.change ? 'Saved.' : 'Marked ordered.', queued);
+    } catch (e) {
+      // What went out before the line turned down has left the window. The lines are looked up again first (a few seconds at
+      // most), so the window shows them as they are now: the line turned down, still there and changed, is shown again with
+      // the others that changed; otherwise it is named, with why.
+      if (e && e.code !== 'unavailable' && e.code !== 'auth') await Promise.race([syncNow(), new Promise(res => setTimeout(res, 4000))]);
+      O.sending = false; hold(form, false);
+      const r = plan[done] && plan[done][0], cur = r && S.requests.get(r.id);
+      if (cur && cur.status === (O.change ? 'ordered' : 'open') && orderMoved(r.id)) reorder('');
+      else reorder((r && r.name ? r.name + ': ' : '') + tr(O.change && e && e.code === 'changed' ? 'This line changed before the change went. Check it and save it again.' : explain(e)), r && r.id);
+    }
+  });
+  // Enter in an amount goes on to the next line's. On the last one it marks them ordered.
+  $('#or-lines').addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || !ev.target.closest('.or-qty')) return;
+    ev.preventDefault();
+    const all = Array.from($('#or-lines').querySelectorAll('.or-qty')), next = all[all.indexOf(ev.target) + 1];
+    if (next) next.focus(); else if (!O.sending) $('#order-form').requestSubmit();
   });
 
   /* ---------- issuing: what goes out of the yard, to one person, as one list ---------- */
@@ -6625,7 +6919,8 @@
       const row = el('div', { class: 'orow', role: 'listitem' }, [
         el('div', { class: 'u-main' }, [
           el('strong', {}, document.createTextNode(opLabel(o))),
-          el('span', {}, document.createTextNode([fmtStamp(o.at), stuck ? tr(explain({ code: o.why, info: o.info })) : ''].filter(Boolean).join(' · ')))
+          el('span', {}, document.createTextNode([fmtStamp(o.at), stuck ? tr(o.why === 'changed' && o.args && o.args.p_data && o.args.p_data.change
+            ? 'This line changed before the change went. Check it and save it again.' : explain({ code: o.why, info: o.info })) : ''].filter(Boolean).join(' · ')))
         ]),
         el('span', { class: 'pill ' + (stuck ? 's-locked' : 's-wait'), text: stuck ? 'Not sent' : 'Waiting to send' })
       ]);
@@ -6640,7 +6935,7 @@
       } else if (stuck) {
         // a count that moved is counted again: sending the old one again would be left alone the same way
         row.append(el('div', { class: 'req-act' }, [
-          o.why === 'moved' ? null : el('button', { type: 'button', class: 'btn small issue', 'data-out': 'retry', 'data-id': o.id, text: 'Try again' }),
+          o.why === 'moved' || o.why === 'changed' ? null : el('button', { type: 'button', class: 'btn small issue', 'data-out': 'retry', 'data-id': o.id, text: 'Try again' }),
           el('button', { type: 'button', class: 'btn small quiet', 'data-out': 'drop', 'data-id': o.id, text: 'Throw away' })
         ].filter(Boolean)));
       } else if (o.fn === 'mm_issue_save') {
